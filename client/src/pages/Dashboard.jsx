@@ -9,6 +9,8 @@ import {
   deleteProject,
 } from '../features/projects/projectService';
 import CreateProject from '../features/projects/CreateProject';
+import EditProject from '../features/projects/EditProject';
+
 
 function Dashboard() {
   const [user, setUser] = useState(null);
@@ -17,6 +19,8 @@ function Dashboard() {
   const [projectsLoading, setProjectsLoading] = useState(true);
   const [projectError, setProjectError] = useState('');
   const [showCreateForm, setShowCreateForm] = useState(false);
+const [editingProject, setEditingProject] = useState(null);
+const [actionError, setActionError] = useState('');
 
   const navigate = useNavigate();
 
@@ -61,6 +65,50 @@ function Dashboard() {
   const handleProjectCreated = (newProject) => {
     setProjects((prevProjects) => [newProject, ...prevProjects]);
   };
+
+const handleProjectUpdated = async (projectId, updatedData) => {
+  try {
+    setActionError('');
+
+    const response = await updateProject(projectId, updatedData);
+
+    setProjects((prevProjects) =>
+      prevProjects.map((project) =>
+        project._id === projectId ? response.project : project
+      )
+    );
+
+    setEditingProject(null);
+  } catch (error) {
+    setActionError(
+      error.response?.data?.message || 'Failed to update project.'
+    );
+  }
+};
+
+const handleProjectDeleted = async (projectId) => {
+  const confirmed = window.confirm(
+    'Are you sure you want to delete this project?'
+  );
+
+  if (!confirmed) return;
+
+  try {
+    setActionError('');
+
+    await deleteProject(projectId);
+
+    setProjects((prevProjects) =>
+      prevProjects.filter((project) => project._id !== projectId)
+    );
+  } catch (error) {
+    setActionError(
+      error.response?.data?.message || 'Failed to delete project.'
+    );
+  }
+};
+
+
 
   if (loading) {
     return (
@@ -136,6 +184,11 @@ function Dashboard() {
         </section>
 
         {/* Recent Projects */}
+        {actionError && (
+  <p className="mb-4 text-red-600 bg-red-50 p-3 rounded-lg">
+    {actionError}
+  </p>
+)}
         <section className="bg-white p-6 rounded-xl shadow-sm">
 
           <div className="flex justify-between items-center mb-6">
@@ -175,15 +228,33 @@ function Dashboard() {
                     {project.description || 'No description provided.'}
                   </p>
 
-                  <div className="mt-4 flex justify-between items-center">
-                    <span className="text-sm text-indigo-600 font-medium">
-                      {project.status}
-                    </span>
+                
+<div className="mt-4 flex justify-between items-center">
+  <span className="text-sm text-indigo-600 font-medium">
+    {project.status}
+  </span>
 
-                    <span className="text-xs text-slate-400">
-                      {new Date(project.createdAt).toLocaleDateString()}
-                    </span>
-                  </div>
+  <span className="text-xs text-slate-400">
+    {new Date(project.createdAt).toLocaleDateString()}
+  </span>
+</div>
+
+<div className="mt-5 flex gap-3">
+  <button
+    onClick={() => setEditingProject(project)}
+    className="flex-1 bg-indigo-600 text-white py-2 rounded-lg hover:bg-indigo-700"
+  >
+    Edit
+  </button>
+
+  <button
+    onClick={() => handleProjectDeleted(project._id)}
+    className="flex-1 bg-red-600 text-white py-2 rounded-lg hover:bg-red-700"
+  >
+    Delete
+  </button>
+</div>
+
                 </div>
               ))}
 
@@ -209,6 +280,15 @@ function Dashboard() {
           onClose={() => setShowCreateForm(false)}
         />
       )}
+
+{editingProject && (
+  <EditProject
+    project={editingProject}
+    onSave={handleProjectUpdated}
+    onClose={() => setEditingProject(null)}
+  />
+)}
+
 
     </div>
   );
