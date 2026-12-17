@@ -3,7 +3,11 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 import { getMe, logout } from '../features/auth/authService';
-import { getProjects } from '../features/projects/projectService';
+import {
+  getProjects,
+  updateProject,
+  deleteProject,
+} from '../features/projects/projectService';
 import CreateProject from '../features/projects/CreateProject';
 
 function Dashboard() {
