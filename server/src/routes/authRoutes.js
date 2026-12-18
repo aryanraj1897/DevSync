@@ -5,6 +5,8 @@ import {
   registerUser,
   loginUser,
   updateProfile,
+  requestEmailChangeOTP,
+  verifyEmailChangeOTP,
 } from '../controllers/authController.js';
 
 import { protect } from '../middleware/authMiddleware.js';
@@ -30,7 +32,13 @@ router.get('/me', protect, (req, res) => {
   });
 });
 
-// Update profile
+// Update profile name
 router.put('/profile', protect, updateProfile);
+
+// Request OTP for changing email
+router.post('/email/request-otp', protect, requestEmailChangeOTP);
+
+// Verify OTP and update email
+router.post('/email/verify-otp', protect, verifyEmailChangeOTP);
 
 export default router;

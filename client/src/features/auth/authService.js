@@ -1,4 +1,4 @@
-
+v
 import API from '../../services/api';
 
 // Register a new user
@@ -32,6 +32,24 @@ export const getMe = async () => {
 // Update user profile
 export const updateProfile = async (profileData) => {
   const response = await API.put('/auth/profile', profileData);
+  return response.data;
+};
+
+// Request email change OTP
+export const requestEmailChangeOTP = async (newEmail) => {
+  const response = await API.post('/auth/email/request-otp', {
+    newEmail,
+  });
+
+  return response.data;
+};
+
+// Verify OTP and update email
+export const verifyEmailChangeOTP = async (otp) => {
+  const response = await API.post('/auth/email/verify-otp', {
+    otp,
+  });
+
   return response.data;
 };
 

@@ -30,6 +30,33 @@ const userSchema = new mongoose.Schema(
       type: String,
       default: '',
     },
+
+    // Temporary email-change verification data
+    pendingEmail: {
+      type: String,
+      lowercase: true,
+      trim: true,
+      default: null,
+      select: false,
+    },
+
+    emailChangeOtpHash: {
+      type: String,
+      default: null,
+      select: false,
+    },
+
+    emailChangeOtpExpires: {
+      type: Date,
+      default: null,
+      select: false,
+    },
+
+    emailChangeOtpAttempts: {
+      type: Number,
+      default: 0,
+      select: false,
+    },
   },
   {
     timestamps: true,
