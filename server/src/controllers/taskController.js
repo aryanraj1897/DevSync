@@ -1,5 +1,7 @@
+
 import Task from '../models/Task.js';
 import Project from '../models/Project.js';
+import { getIO } from '../config/socket.js';
 
 // Check whether the user belongs to a project
 const checkProjectMembership = async (projectId, userId) => {
@@ -46,13 +48,27 @@ export const createTask = async (req, res) => {
       dueDate: dueDate || null,
     });
 
-    res.status(201).json({
+    await task.populate('createdBy', 'name email');
+    await task.populate('assignedTo', 'name email');
+
+    // Broadcast task creation to project members
+    getIO()
+      .to(`project:${projectId}`)
+      .emit('taskCreated', {
+        projectId,
+        task,
+        message: `${req.user.name} created a task.`,
+      });
+
+    return res.status(201).json({
       success: true,
       message: 'Task created successfully.',
       task,
     });
   } catch (error) {
-    res.status(500).json({
+    console.error('Create task error:', error);
+
+    return res.status(500).json({
       success: false,
       message: error.message,
     });
@@ -76,18 +92,22 @@ export const getTasks = async (req, res) => {
       });
     }
 
-    const tasks = await Task.find({ project: projectId })
+    const tasks = await Task.find({
+      project: projectId,
+    })
       .populate('createdBy', 'name email')
       .populate('assignedTo', 'name email')
       .sort({ createdAt: -1 });
 
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
       count: tasks.length,
       tasks,
     });
   } catch (error) {
-    res.status(500).json({
+    console.error('Get tasks error:', error);
+
+    return res.status(500).json({
       success: false,
       message: error.message,
     });
@@ -140,13 +160,27 @@ export const updateTask = async (req, res) => {
 
     await task.save();
 
-    res.status(200).json({
+    await task.populate('createdBy', 'name email');
+    await task.populate('assignedTo', 'name email');
+
+    // Broadcast task update to project members
+    getIO()
+      .to(`project:${projectId}`)
+      .emit('taskUpdated', {
+        projectId,
+        task,
+        message: `${req.user.name} updated a task.`,
+      });
+
+    return res.status(200).json({
       success: true,
       message: 'Task updated successfully.',
       task,
     });
   } catch (error) {
-    res.status(500).json({
+    console.error('Update task error:', error);
+
+    return res.status(500).json({
       success: false,
       message: error.message,
     });
@@ -182,12 +216,23 @@ export const deleteTask = async (req, res) => {
       });
     }
 
-    res.status(200).json({
+    // Broadcast task deletion to project members
+    getIO()
+      .to(`project:${projectId}`)
+      .emit('taskDeleted', {
+        projectId,
+        taskId,
+        message: `${req.user.name} deleted a task.`,
+      });
+
+    return res.status(200).json({
       success: true,
       message: 'Task deleted successfully.',
     });
   } catch (error) {
-    res.status(500).json({
+    console.error('Delete task error:', error);
+
+    return res.status(500).json({
       success: false,
       message: error.message,
     });

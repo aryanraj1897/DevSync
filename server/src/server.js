@@ -4,8 +4,10 @@ import cors from 'cors';
 import dotenv from 'dotenv';
 import helmet from 'helmet';
 import dns from 'node:dns';
+import http from 'node:http';
 
 import connectDB from './config/db.js';
+import { initializeSocket } from './config/socket.js';
 
 import authRoutes from './routes/authRoutes.js';
 import projectRoutes from './routes/projectRoutes.js';
@@ -18,19 +20,22 @@ dns.setServers(['8.8.8.8', '8.8.4.4']);
 
 const app = express();
 
-// Security middleware
+// Create HTTP server
+const httpServer = http.createServer(app);
+
+// Initialize Socket.IO
+initializeSocket(httpServer);
+
 app.use(helmet());
 
-// CORS configuration
 app.use(cors({
   origin: process.env.CLIENT_URL,
   credentials: true,
 }));
 
-// Parse JSON requests
 app.use(express.json());
 
-// API routes
+// API Routes
 app.use('/api/auth', authRoutes);
 app.use('/api/projects', projectRoutes);
 app.use('/api/tasks', taskRoutes);
@@ -44,14 +49,12 @@ app.get('/', (req, res) => {
   });
 });
 
-// Server configuration
 const PORT = process.env.PORT || 5000;
 
-// Start server
 const startServer = async () => {
   await connectDB();
 
-  app.listen(PORT, () => {
+  httpServer.listen(PORT, () => {
     console.log(`DevSync server running on port ${PORT}`);
   });
 };
