@@ -29,6 +29,12 @@ export const getMe = async () => {
   return response.data;
 };
 
+// Update user profile
+export const updateProfile = async (profileData) => {
+  const response = await API.put('/auth/profile', profileData);
+  return response.data;
+};
+
 // Logout user
 export const logout = () => {
   localStorage.removeItem('devsync_token');

@@ -13,6 +13,7 @@ import Dashboard from './pages/Dashboard';
 import MyProjects from './pages/MyProjects';
 import MyTasks from './pages/MyTasks';
 import TeamMembers from './pages/TeamMembers';
+import Settings from './pages/Settings';
 
 function ProtectedRoute({ children }) {
   const token = localStorage.getItem('devsync_token');
@@ -61,6 +62,15 @@ function App() {
           element={
             <ProtectedRoute>
               <TeamMembers />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/settings"
+          element={
+            <ProtectedRoute>
+              <Settings />
             </ProtectedRoute>
           }
         />
