@@ -47,10 +47,17 @@ const projectSchema = new mongoose.Schema(
       default: null,
     },
   },
-  {
-    timestamps: true,
-  }
+  { timestamps: true }
 );
+
+// Automatically include the project owner in the members list.
+projectSchema.pre('validate', function () {
+  if (this.owner && !this.members.some(
+    (member) => member.equals(this.owner)
+  )) {
+    this.members.push(this.owner);
+  }
+});
 
 const Project = mongoose.model('Project', projectSchema);
 

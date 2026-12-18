@@ -1,6 +1,8 @@
 
 import { useEffect, useState } from 'react';
+
 import { getProjects } from '../features/projects/projectService';
+
 import {
   getTasks,
   createTask,
@@ -11,12 +13,16 @@ import {
 function MyTasks() {
   const [tasks, setTasks] = useState([]);
   const [projects, setProjects] = useState([]);
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [filter, setFilter] = useState('all');
 
+  // Create task states
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [selectedProject, setSelectedProject] = useState('');
+  const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState('');
 
   const [formData, setFormData] = useState({
     title: '',
@@ -26,8 +32,13 @@ function MyTasks() {
     dueDate: '',
   });
 
-  const [creating, setCreating] = useState(false);
-  const [createError, setCreateError] = useState('');
+  // Edit task states
+  const [editingTask, setEditingTask] = useState(null);
+  const [updating, setUpdating] = useState(false);
+  const [editError, setEditError] = useState('');
+
+  // Delete task state
+  const [deletingTask, setDeletingTask] = useState('');
 
   // Fetch projects and tasks
   useEffect(() => {
@@ -67,7 +78,7 @@ function MyTasks() {
     fetchTasks();
   }, []);
 
-  // Create a new task
+  // Create task
   const handleCreateTask = async (e) => {
     e.preventDefault();
 
@@ -93,9 +104,7 @@ function MyTasks() {
       const createdTask = response.task || response.data?.task;
 
       if (!createdTask) {
-        throw new Error(
-          'Task was created, but the server response did not contain the task.'
-        );
+        throw new Error('Task was created, but no task data was returned.');
       }
 
       const project = projects.find(
@@ -134,20 +143,125 @@ function MyTasks() {
     }
   };
 
+  // Start editing
+  const handleEditClick = (task) => {
+    setEditingTask({
+      ...task,
+      title: task.title || '',
+      description: task.description || '',
+      priority: task.priority || 'medium',
+      status: task.status || 'todo',
+      dueDate: task.dueDate
+        ? new Date(task.dueDate).toISOString().split('T')[0]
+        : '',
+    });
+
+    setEditError('');
+    setShowCreateForm(false);
+  };
+
+  // Update task
+  const handleUpdateTask = async (e) => {
+    e.preventDefault();
+
+    if (!editingTask) return;
+
+    try {
+      setUpdating(true);
+      setEditError('');
+
+      const {
+        title,
+        description,
+        priority,
+        status,
+        dueDate,
+      } = editingTask;
+
+      const response = await updateTask(
+        editingTask.projectId,
+        editingTask._id,
+        {
+          title,
+          description,
+          priority,
+          status,
+          dueDate: dueDate || null,
+        }
+      );
+
+      const updatedTask = response.task || response.data?.task;
+
+      setTasks((previousTasks) =>
+        previousTasks.map((task) =>
+          task._id === editingTask._id
+            ? {
+                ...task,
+                ...(updatedTask || {}),
+                title,
+                description,
+                priority,
+                status,
+                dueDate: dueDate || null,
+              }
+            : task
+        )
+      );
+
+      setEditingTask(null);
+    } catch (err) {
+      setEditError(
+        err.response?.data?.message ||
+        err.message ||
+        'Failed to update task.'
+      );
+    } finally {
+      setUpdating(false);
+    }
+  };
+
+  // Delete task
+  const handleDeleteTask = async (task) => {
+    const confirmed = window.confirm(
+      `Are you sure you want to delete "${task.title}"?`
+    );
+
+    if (!confirmed) return;
+
+    try {
+      setDeletingTask(task._id);
+      setError('');
+
+      await deleteTask(task.projectId, task._id);
+
+      setTasks((previousTasks) =>
+        previousTasks.filter(
+          (item) => item._id !== task._id
+        )
+      );
+    } catch (err) {
+      setError(
+        err.response?.data?.message || 'Failed to delete task.'
+      );
+    } finally {
+      setDeletingTask('');
+    }
+  };
+
   // Filter tasks
   const filteredTasks =
     filter === 'all'
       ? tasks
       : tasks.filter((task) => task.status === filter);
 
-  // Status styles
+  // Task status styles
   const statusStyle = {
     todo: 'bg-gray-100 text-gray-700',
     'in-progress': 'bg-blue-100 text-blue-700',
     completed: 'bg-green-100 text-green-700',
   };
 
-  // Priority styles
+  // Task priority styles
   const priorityStyle = {
     low: 'text-green-600',
     medium: 'text-yellow-600',
@@ -181,6 +295,7 @@ function MyTasks() {
           <button
             onClick={() => {
               setShowCreateForm(!showCreateForm);
+              setEditingTask(null);
               setCreateError('');
             }}
             className="bg-blue-600 hover:bg-blue-700 text-white px-5 py-2.5 rounded-lg font-medium"
@@ -199,14 +314,12 @@ function MyTasks() {
             onSubmit={handleCreateTask}
             className="bg-white rounded-xl shadow-sm border border-slate-200 p-6 mb-8"
           >
-            <h2 className="text-xl font-semibold text-slate-800 mb-5">
+            <h2 className="text-xl font-semibold mb-5">
               Create New Task
             </h2>
 
             {createError && (
-              <p className="text-red-600 mb-4">
-                {createError}
-              </p>
+              <p className="text-red-600 mb-4">{createError}</p>
             )}
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
@@ -228,7 +341,7 @@ function MyTasks() {
                       title: e.target.value,
                     })
                   }
-                  className="w-full border border-slate-300 rounded-lg px-4 py-2"
+                  className="w-full border rounded-lg px-4 py-2"
                   placeholder="Enter task title"
                 />
               </div>
@@ -244,15 +357,12 @@ function MyTasks() {
                   onChange={(e) =>
                     setSelectedProject(e.target.value)
                   }
-                  className="w-full border border-slate-300 rounded-lg px-4 py-2"
+                  className="w-full border rounded-lg px-4 py-2"
                 >
                   <option value="">Select Project</option>
 
                   {projects.map((project) => (
-                    <option
-                      key={project._id}
-                      value={project._id}
-                    >
+                    <option key={project._id} value={project._id}>
                       {project.name}
                     </option>
                   ))}
@@ -272,7 +382,7 @@ function MyTasks() {
                       priority: e.target.value,
                     })
                   }
-                  className="w-full border border-slate-300 rounded-lg px-4 py-2"
+                  className="w-full border rounded-lg px-4 py-2"
                 >
                   <option value="low">Low</option>
                   <option value="medium">Medium</option>
@@ -293,7 +403,7 @@ function MyTasks() {
                       status: e.target.value,
                     })
                   }
-                  className="w-full border border-slate-300 rounded-lg px-4 py-2"
+                  className="w-full border rounded-lg px-4 py-2"
                 >
                   <option value="todo">To Do</option>
                   <option value="in-progress">In Progress</option>
@@ -315,7 +425,7 @@ function MyTasks() {
                       dueDate: e.target.value,
                     })
                   }
-                  className="w-full border border-slate-300 rounded-lg px-4 py-2"
+                  className="w-full border rounded-lg px-4 py-2"
                 />
               </div>
 
@@ -332,7 +442,7 @@ function MyTasks() {
                       description: e.target.value,
                     })
                   }
-                  className="w-full border border-slate-300 rounded-lg px-4 py-2"
+                  className="w-full border rounded-lg px-4 py-2"
                   placeholder="Describe the task"
                   rows={2}
                 />
@@ -351,10 +461,7 @@ function MyTasks() {
 
               <button
                 type="button"
-                onClick={() => {
-                  setShowCreateForm(false);
-                  setCreateError('');
-                }}
+                onClick={() => setShowCreateForm(false)}
                 className="bg-slate-200 hover:bg-slate-300 px-5 py-2 rounded-lg"
               >
                 Cancel
@@ -363,7 +470,144 @@ function MyTasks() {
           </form>
         )}
 
-        {/* Task Statistics */}
+        {/* Edit Task Form */}
+        {editingTask && (
+          <form
+            onSubmit={handleUpdateTask}
+            className="bg-white rounded-xl shadow-sm border border-blue-200 p-6 mb-8"
+          >
+            <h2 className="text-xl font-semibold mb-5">
+              Edit Task
+            </h2>
+
+            {editError && (
+              <p className="text-red-600 mb-4">{editError}</p>
+            )}
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+
+              <div>
+                <label className="block text-sm font-medium mb-2">
+                  Task Title
+                </label>
+
+                <input
+                  type="text"
+                  required
+                  minLength={3}
+                  maxLength={120}
+                  value={editingTask.title}
+                  onChange={(e) =>
+                    setEditingTask({
+                      ...editingTask,
+                      title: e.target.value,
+                    })
+                  }
+                  className="w-full border rounded-lg px-4 py-2"
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium mb-2">
+                  Description
+                </label>
+
+                <textarea
+                  value={editingTask.description}
+                  onChange={(e) =>
+                    setEditingTask({
+                      ...editingTask,
+                      description: e.target.value,
+                    })
+                  }
+                  className="w-full border rounded-lg px-4 py-2"
+                  rows={2}
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium mb-2">
+                  Priority
+                </label>
+
+                <select
+                  value={editingTask.priority}
+                  onChange={(e) =>
+                    setEditingTask({
+                      ...editingTask,
+                      priority: e.target.value,
+                    })
+                  }
+                  className="w-full border rounded-lg px-4 py-2"
+                >
+                  <option value="low">Low</option>
+                  <option value="medium">Medium</option>
+                  <option value="high">High</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium mb-2">
+                  Status
+                </label>
+
+                <select
+                  value={editingTask.status}
+                  onChange={(e) =>
+                    setEditingTask({
+                      ...editingTask,
+                      status: e.target.value,
+                    })
+                  }
+                  className="w-full border rounded-lg px-4 py-2"
+                >
+                  <option value="todo">To Do</option>
+                  <option value="in-progress">In Progress</option>
+                  <option value="completed">Completed</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium mb-2">
+                  Due Date
+                </label>
+
+                <input
+                  type="date"
+                  value={editingTask.dueDate}
+                  onChange={(e) =>
+                    setEditingTask({
+                      ...editingTask,
+                      dueDate: e.target.value,
+                    })
+                  }
+                  className="w-full border rounded-lg px-4 py-2"
+                />
+              </div>
+
+            </div>
+
+            <div className="flex gap-3 mt-6">
+              <button
+                type="submit"
+                disabled={updating}
+                className="bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white px-5 py-2 rounded-lg"
+              >
+                {updating ? 'Saving...' : 'Save Changes'}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setEditingTask(null)}
+                className="bg-slate-200 hover:bg-slate-300 px-5 py-2 rounded-lg"
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
+        )}
+
+        {/* Statistics */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-5 mb-8">
 
           <div className="bg-white p-5 rounded-xl shadow-sm">
@@ -393,7 +637,7 @@ function MyTasks() {
 
         </div>
 
-        {/* Task Filters */}
+        {/* Filters */}
         <div className="flex flex-wrap items-center justify-between gap-4 mb-5">
           <h2 className="text-xl font-semibold text-slate-800">
             All Tasks
@@ -471,6 +715,28 @@ function MyTasks() {
                   {task.dueDate
                     ? new Date(task.dueDate).toLocaleDateString()
                     : 'Not set'}
+                </div>
+
+                {/* Edit and Delete Buttons */}
+                <div className="flex gap-3 mt-5 pt-4 border-t border-slate-100">
+
+                  <button
+                    onClick={() => handleEditClick(task)}
+                    className="text-blue-600 hover:text-blue-800 font-medium text-sm"
+                  >
+                    Edit
+                  </button>
+
+                  <button
+                    onClick={() => handleDeleteTask(task)}
+                    disabled={deletingTask === task._id}
+                    className="text-red-600 hover:text-red-800 disabled:opacity-50 font-medium text-sm"
+                  >
+                    {deletingTask === task._id
+                      ? 'Deleting...'
+                      : 'Delete'}
+                  </button>
+
                 </div>
               </div>
             ))}
