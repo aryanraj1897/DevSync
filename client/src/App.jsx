@@ -9,6 +9,7 @@ import {
 import Login from './features/auth/Login';
 import Register from './features/auth/Register';
 import Dashboard from './pages/Dashboard';
+import MyTasks from './pages/MyTasks';
 
 function ProtectedRoute({ children }) {
   const token = localStorage.getItem('devsync_token');
@@ -23,7 +24,14 @@ function App() {
         <Route path="/" element={<Navigate to="/login" replace />} />
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
-
+        <Route
+  path="/tasks"
+  element={
+    <ProtectedRoute>
+      <MyTasks />
+    </ProtectedRoute>
+  }
+/>
         <Route
           path="/dashboard"
           element={
