@@ -38,7 +38,7 @@ export const registerUser = async (req, res) => {
     const hashedPassword = await bcrypt.hash(password, 12);
 
     const user = await User.create({
-      name,
+      name: name.trim(),
       email: normalizedEmail,
       password: hashedPassword,
     });
@@ -128,6 +128,59 @@ export const loginUser = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: 'Server error during login',
+    });
+  }
+};
+
+// UPDATE USER PROFILE
+export const updateProfile = async (req, res) => {
+  try {
+    const { name } = req.body;
+
+    if (typeof name !== 'string' || name.trim().length < 2) {
+      return res.status(400).json({
+        success: false,
+        message: 'Name must contain at least 2 characters.',
+      });
+    }
+
+    if (name.trim().length > 50) {
+      return res.status(400).json({
+        success: false,
+        message: 'Name cannot exceed 50 characters.',
+      });
+    }
+
+    const user = await User.findByIdAndUpdate(
+      req.user._id,
+      { name: name.trim() },
+      { new: true, runValidators: true }
+    ).select('name email avatar');
+
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: 'User not found.',
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: 'Profile updated successfully.',
+      user: {
+        id: user._id,
+        name: user.name,
+        email: user.email,
+        avatar: user.avatar,
+      },
+    });
+
+  } catch (error) {
+    console.error('Profile update error:', error);
+
+    return res.status(500).json({
+      success: false,
+      message: 'Server error while updating profile.',
     });
   }
 };

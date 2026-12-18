@@ -1,16 +1,19 @@
 
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, NavLink } from 'react-router-dom';
 
 import { getMe, logout } from '../features/auth/authService';
+
 import {
   getProjects,
   updateProject,
   deleteProject,
 } from '../features/projects/projectService';
+
+import { getTasks } from '../features/tasks/taskService';
+
 import CreateProject from '../features/projects/CreateProject';
 import EditProject from '../features/projects/EditProject';
-
 
 function Dashboard() {
   const [user, setUser] = useState(null);
@@ -18,12 +21,19 @@ function Dashboard() {
   const [loading, setLoading] = useState(true);
   const [projectsLoading, setProjectsLoading] = useState(true);
   const [projectError, setProjectError] = useState('');
+  const [taskError, setTaskError] = useState('');
+  const [taskStats, setTaskStats] = useState({
+    active: 0,
+    completed: 0,
+  });
+
   const [showCreateForm, setShowCreateForm] = useState(false);
-const [editingProject, setEditingProject] = useState(null);
-const [actionError, setActionError] = useState('');
+  const [editingProject, setEditingProject] = useState(null);
+  const [actionError, setActionError] = useState('');
 
   const navigate = useNavigate();
 
+  // Fetch logged-in user
   useEffect(() => {
     const fetchUser = async () => {
       try {
@@ -40,11 +50,54 @@ const [actionError, setActionError] = useState('');
     fetchUser();
   }, [navigate]);
 
+  // Fetch projects and calculate task statistics
   useEffect(() => {
-    const fetchProjects = async () => {
+    const fetchDashboardData = async () => {
       try {
-        const response = await getProjects();
-        setProjects(response.projects);
+        const projectResponse = await getProjects();
+        const projectList = projectResponse.projects || [];
+
+        setProjects(projectList);
+
+        // Fetch tasks belonging to every project
+        const taskResponses = await Promise.allSettled(
+          projectList.map((project) => getTasks(project._id))
+        );
+
+        let activeCount = 0;
+        let completedCount = 0;
+        let failedRequests = 0;
+
+        taskResponses.forEach((result) => {
+          if (result.status === 'rejected') {
+            failedRequests++;
+            return;
+          }
+
+          const tasks = result.value.tasks || [];
+
+          tasks.forEach((task) => {
+            if (
+              task.status === 'todo' ||
+              task.status === 'in-progress'
+            ) {
+              activeCount++;
+            }
+
+            if (task.status === 'completed') {
+              completedCount++;
+            }
+          });
+        });
+
+        setTaskStats({
+          active: activeCount,
+          completed: completedCount,
+        });
+
+        if (failedRequests > 0) {
+          setTaskError('Some project task statistics could not be loaded.');
+        }
       } catch (error) {
         setProjectError(
           error.response?.data?.message || 'Unable to load projects.'
@@ -54,7 +107,7 @@ const [actionError, setActionError] = useState('');
       }
     };
 
-    fetchProjects();
+    fetchDashboardData();
   }, []);
 
   const handleLogout = () => {
@@ -63,52 +116,58 @@ const [actionError, setActionError] = useState('');
   };
 
   const handleProjectCreated = (newProject) => {
-    setProjects((prevProjects) => [newProject, ...prevProjects]);
+    setProjects((prev) => [newProject, ...prev]);
   };
 
-const handleProjectUpdated = async (projectId, updatedData) => {
-  try {
-    setActionError('');
+  const handleProjectUpdated = async (projectId, updatedData) => {
+    try {
+      setActionError('');
 
-    const response = await updateProject(projectId, updatedData);
+      const response = await updateProject(projectId, updatedData);
 
-    setProjects((prevProjects) =>
-      prevProjects.map((project) =>
-        project._id === projectId ? response.project : project
-      )
+      setProjects((prev) =>
+        prev.map((project) =>
+          project._id === projectId ? response.project : project
+        )
+      );
+
+      setEditingProject(null);
+    } catch (error) {
+      setActionError(
+        error.response?.data?.message || 'Failed to update project.'
+      );
+    }
+  };
+
+  const handleProjectDeleted = async (projectId) => {
+    const confirmed = window.confirm(
+      'Are you sure you want to delete this project?'
     );
 
-    setEditingProject(null);
-  } catch (error) {
-    setActionError(
-      error.response?.data?.message || 'Failed to update project.'
-    );
-  }
-};
+    if (!confirmed) return;
 
-const handleProjectDeleted = async (projectId) => {
-  const confirmed = window.confirm(
-    'Are you sure you want to delete this project?'
-  );
+    try {
+      setActionError('');
 
-  if (!confirmed) return;
+      await deleteProject(projectId);
 
-  try {
-    setActionError('');
+      setProjects((prev) =>
+        prev.filter((project) => project._id !== projectId)
+      );
+    } catch (error) {
+      setActionError(
+        error.response?.data?.message || 'Failed to delete project.'
+      );
+    }
+  };
 
-    await deleteProject(projectId);
-
-    setProjects((prevProjects) =>
-      prevProjects.filter((project) => project._id !== projectId)
-    );
-  } catch (error) {
-    setActionError(
-      error.response?.data?.message || 'Failed to delete project.'
-    );
-  }
-};
-
-
+  const navItems = [
+    { name: 'Dashboard', path: '/dashboard' },
+    { name: 'My Projects', path: '/projects' },
+    { name: 'My Tasks', path: '/tasks' },
+    { name: 'Team Members', path: '/team' },
+    { name: 'Settings', path: '/settings' },
+  ];
 
   if (loading) {
     return (
@@ -129,14 +188,22 @@ const handleProjectDeleted = async (projectId) => {
           DevSync
         </h1>
 
-        <nav className="space-y-4">
-          <p className="bg-indigo-600 p-3 rounded-lg">
-            Dashboard
-          </p>
-          <p className="p-3 text-slate-400">My Projects</p>
-          <p className="p-3 text-slate-400">My Tasks</p>
-          <p className="p-3 text-slate-400">Team Members</p>
-          <p className="p-3 text-slate-400">Settings</p>
+        <nav className="space-y-3">
+          {navItems.map((item) => (
+            <NavLink
+              key={item.path}
+              to={item.path}
+              className={({ isActive }) =>
+                `block p-3 rounded-lg transition-colors ${
+                  isActive
+                    ? 'bg-indigo-600 text-white'
+                    : 'text-slate-400 hover:bg-slate-800 hover:text-white'
+                }`
+              }
+            >
+              {item.name}
+            </NavLink>
+          ))}
         </nav>
       </aside>
 
@@ -148,6 +215,7 @@ const handleProjectDeleted = async (projectId) => {
             <h2 className="text-3xl font-bold text-slate-900">
               Welcome, {user.name}!
             </h2>
+
             <p className="text-slate-500 mt-2">
               Here's your workspace overview.
             </p>
@@ -166,29 +234,48 @@ const handleProjectDeleted = async (projectId) => {
 
           <div className="bg-white p-6 rounded-xl shadow-sm">
             <p className="text-slate-500">Total Projects</p>
+
             <h3 className="text-3xl font-bold mt-3 text-slate-900">
-              {projects.length}
+              {projectsLoading ? '...' : projects.length}
             </h3>
           </div>
 
           <div className="bg-white p-6 rounded-xl shadow-sm">
             <p className="text-slate-500">Active Tasks</p>
-            <h3 className="text-3xl font-bold mt-3 text-slate-900">0</h3>
+
+            <h3 className="text-3xl font-bold mt-3 text-slate-900">
+              {projectsLoading ? '...' : taskStats.active}
+            </h3>
+
+            <p className="text-xs text-slate-400 mt-2">
+              To Do + In Progress
+            </p>
           </div>
 
           <div className="bg-white p-6 rounded-xl shadow-sm">
             <p className="text-slate-500">Completed Tasks</p>
-            <h3 className="text-3xl font-bold mt-3 text-slate-900">0</h3>
+
+            <h3 className="text-3xl font-bold mt-3 text-slate-900">
+              {projectsLoading ? '...' : taskStats.completed}
+            </h3>
           </div>
 
         </section>
 
-        {/* Recent Projects */}
+        {/* Errors */}
         {actionError && (
-  <p className="mb-4 text-red-600 bg-red-50 p-3 rounded-lg">
-    {actionError}
-  </p>
-)}
+          <p className="mb-4 text-red-600 bg-red-50 p-3 rounded-lg">
+            {actionError}
+          </p>
+        )}
+
+        {taskError && (
+          <p className="mb-4 text-amber-700 bg-amber-50 p-3 rounded-lg">
+            {taskError}
+          </p>
+        )}
+
+        {/* Recent Projects */}
         <section className="bg-white p-6 rounded-xl shadow-sm">
 
           <div className="flex justify-between items-center mb-6">
@@ -228,33 +315,31 @@ const handleProjectDeleted = async (projectId) => {
                     {project.description || 'No description provided.'}
                   </p>
 
-                
-<div className="mt-4 flex justify-between items-center">
-  <span className="text-sm text-indigo-600 font-medium">
-    {project.status}
-  </span>
+                  <div className="mt-4 flex justify-between items-center">
+                    <span className="text-sm text-indigo-600 font-medium">
+                      {project.status}
+                    </span>
 
-  <span className="text-xs text-slate-400">
-    {new Date(project.createdAt).toLocaleDateString()}
-  </span>
-</div>
+                    <span className="text-xs text-slate-400">
+                      {new Date(project.createdAt).toLocaleDateString()}
+                    </span>
+                  </div>
 
-<div className="mt-5 flex gap-3">
-  <button
-    onClick={() => setEditingProject(project)}
-    className="flex-1 bg-indigo-600 text-white py-2 rounded-lg hover:bg-indigo-700"
-  >
-    Edit
-  </button>
+                  <div className="mt-5 flex gap-3">
+                    <button
+                      onClick={() => setEditingProject(project)}
+                      className="flex-1 bg-indigo-600 text-white py-2 rounded-lg hover:bg-indigo-700"
+                    >
+                      Edit
+                    </button>
 
-  <button
-    onClick={() => handleProjectDeleted(project._id)}
-    className="flex-1 bg-red-600 text-white py-2 rounded-lg hover:bg-red-700"
-  >
-    Delete
-  </button>
-</div>
-
+                    <button
+                      onClick={() => handleProjectDeleted(project._id)}
+                      className="flex-1 bg-red-600 text-white py-2 rounded-lg hover:bg-red-700"
+                    >
+                      Delete
+                    </button>
+                  </div>
                 </div>
               ))}
 
@@ -268,6 +353,7 @@ const handleProjectDeleted = async (projectId) => {
           <h3 className="text-lg font-bold text-slate-900">
             Account Information
           </h3>
+
           <p className="text-slate-500 mt-3">{user.email}</p>
         </section>
 
@@ -281,14 +367,14 @@ const handleProjectDeleted = async (projectId) => {
         />
       )}
 
-{editingProject && (
-  <EditProject
-    project={editingProject}
-    onSave={handleProjectUpdated}
-    onClose={() => setEditingProject(null)}
-  />
-)}
-
+      {/* Edit Project Modal */}
+      {editingProject && (
+        <EditProject
+          project={editingProject}
+          onSave={handleProjectUpdated}
+          onClose={() => setEditingProject(null)}
+        />
+      )}
 
     </div>
   );

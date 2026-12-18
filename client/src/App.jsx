@@ -10,6 +10,7 @@ import Login from './features/auth/Login';
 import Register from './features/auth/Register';
 
 import Dashboard from './pages/Dashboard';
+import MyProjects from './pages/MyProjects';
 import MyTasks from './pages/MyTasks';
 import TeamMembers from './pages/TeamMembers';
 
@@ -33,6 +34,15 @@ function App() {
           element={
             <ProtectedRoute>
               <Dashboard />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/projects"
+          element={
+            <ProtectedRoute>
+              <MyProjects />
             </ProtectedRoute>
           }
         />

@@ -10,6 +10,8 @@ import {
   deleteTask,
 } from '../features/tasks/taskService';
 
+import { connectSocket } from '../services/socket';
+
 function MyTasks() {
   const [tasks, setTasks] = useState([]);
   const [projects, setProjects] = useState([]);
@@ -17,6 +19,7 @@ function MyTasks() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [filter, setFilter] = useState('all');
+  const [liveMessage, setLiveMessage] = useState('');
 
   // Create task states
   const [showCreateForm, setShowCreateForm] = useState(false);
@@ -39,6 +42,25 @@ function MyTasks() {
 
   // Delete task state
   const [deletingTask, setDeletingTask] = useState('');
+
+  // Helper: add or update a task without duplicates
+  const upsertTask = (newTask) => {
+    setTasks((previousTasks) => {
+      const exists = previousTasks.some(
+        (task) => task._id === newTask._id
+      );
+
+      if (exists) {
+        return previousTasks.map((task) =>
+          task._id === newTask._id
+            ? { ...task, ...newTask }
+            : task
+        );
+      }
+
+      return [newTask, ...previousTasks];
+    });
+  };
 
   // Fetch projects and tasks
   useEffect(() => {
@@ -67,6 +89,8 @@ function MyTasks() {
 
         setTasks(allTasks);
       } catch (err) {
+        console.error('Fetch tasks error:', err);
+
         setError(
           err.response?.data?.message || 'Failed to load tasks.'
         );
@@ -77,6 +101,86 @@ function MyTasks() {
 
     fetchTasks();
   }, []);
+
+  // Socket.IO: join project rooms and receive real-time task events
+  useEffect(() => {
+    if (projects.length === 0) return;
+
+    const socket = connectSocket();
+
+    if (!socket) return;
+
+    const joinProjectRooms = () => {
+      projects.forEach((project) => {
+        socket.emit('joinProject', project._id);
+      });
+    };
+
+    const handleTaskCreated = (data) => {
+      if (!data?.task) return;
+
+      const project = projects.find(
+        (item) => item._id === data.projectId
+      );
+
+      if (!project) return;
+
+      upsertTask({
+        ...data.task,
+        projectName: project.name,
+        projectId: project._id,
+      });
+
+      setLiveMessage(data.message || 'A new task was created.');
+    };
+
+    const handleTaskUpdated = (data) => {
+      if (!data?.task) return;
+
+      const project = projects.find(
+        (item) => item._id === data.projectId
+      );
+
+      if (!project) return;
+
+      upsertTask({
+        ...data.task,
+        projectName: project.name,
+        projectId: project._id,
+      });
+
+      setLiveMessage(data.message || 'A task was updated.');
+    };
+
+    const handleTaskDeleted = (data) => {
+      if (!data?.taskId) return;
+
+      setTasks((previousTasks) =>
+        previousTasks.filter(
+          (task) => task._id !== data.taskId
+        )
+      );
+
+      setLiveMessage(data.message || 'A task was deleted.');
+    };
+
+    socket.on('connect', joinProjectRooms);
+    socket.on('taskCreated', handleTaskCreated);
+    socket.on('taskUpdated', handleTaskUpdated);
+    socket.on('taskDeleted', handleTaskDeleted);
+
+    // Join immediately if already connected
+    if (socket.connected) {
+      joinProjectRooms();
+    }
+
+    return () => {
+      socket.off('connect', joinProjectRooms);
+      socket.off('taskCreated', handleTaskCreated);
+      socket.off('taskUpdated', handleTaskUpdated);
+      socket.off('taskDeleted', handleTaskDeleted);
+    };
+  }, [projects]);
 
   // Create task
   const handleCreateTask = async (e) => {
@@ -111,16 +215,11 @@ function MyTasks() {
         (item) => item._id === selectedProject
       );
 
-      const newTask = {
+      upsertTask({
         ...createdTask,
         projectName: project?.name || 'Unknown Project',
         projectId: selectedProject,
-      };
-
-      setTasks((previousTasks) => [
-        newTask,
-        ...previousTasks,
-      ]);
+      });
 
       setFormData({
         title: '',
@@ -192,21 +291,15 @@ function MyTasks() {
 
       const updatedTask = response.task || response.data?.task;
 
-      setTasks((previousTasks) =>
-        previousTasks.map((task) =>
-          task._id === editingTask._id
-            ? {
-                ...task,
-                ...(updatedTask || {}),
-                title,
-                description,
-                priority,
-                status,
-                dueDate: dueDate || null,
-              }
-            : task
-        )
-      );
+      upsertTask({
+        ...editingTask,
+        ...(updatedTask || {}),
+        title,
+        description,
+        priority,
+        status,
+        dueDate: dueDate || null,
+      });
 
       setEditingTask(null);
     } catch (err) {
@@ -303,6 +396,23 @@ function MyTasks() {
             + Create Task
           </button>
         </div>
+
+        {/* Live notification */}
+        {liveMessage && (
+          <div className="mb-5 rounded-lg border border-blue-200 bg-blue-50 p-3 text-blue-700 text-sm">
+            <div className="flex justify-between items-center gap-3">
+              <span>{liveMessage}</span>
+
+              <button
+                onClick={() => setLiveMessage('')}
+                className="font-semibold"
+                aria-label="Dismiss notification"
+              >
+                ×
+              </button>
+            </div>
+          </div>
+        )}
 
         {error && (
           <p className="mb-5 text-red-600">{error}</p>
