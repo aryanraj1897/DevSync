@@ -1,4 +1,3 @@
-
 import User from '../models/User.js';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
@@ -14,22 +13,42 @@ import {
   sendPasswordResetOTP,
 } from '../config/emailService.js';
 
+// STRONG PASSWORD VALIDATION
+const isStrongPassword = (password) => {
+  return (
+    typeof password === 'string' &&
+    password.length >= 8 &&
+    /[A-Z]/.test(password) &&
+    /[a-z]/.test(password) &&
+    /[0-9]/.test(password) &&
+    /[^A-Za-z0-9\s]/.test(password)
+  );
+};
+
 // REGISTER USER
 export const registerUser = async (req, res) => {
   try {
     const { name, email, password } = req.body;
 
-    if (!name || !email || !password) {
+    if (
+      typeof name !== 'string' ||
+      typeof email !== 'string' ||
+      typeof password !== 'string' ||
+      !name.trim() ||
+      !email.trim() ||
+      !password
+    ) {
       return res.status(400).json({
         success: false,
         message: 'Please provide name, email and password',
       });
     }
 
-    if (password.length < 8) {
+    if (!isStrongPassword(password)) {
       return res.status(400).json({
         success: false,
-        message: 'Password must be at least 8 characters',
+        message:
+          'Password must contain at least 8 characters, one uppercase letter, one lowercase letter, one number, and one special character.',
       });
     }
 
@@ -591,12 +610,13 @@ export const resetPassword = async (req, res) => {
 
     if (
       typeof resetToken !== 'string' ||
-      typeof newPassword !== 'string' ||
-      newPassword.length < 8
+      !resetToken.trim() ||
+      !isStrongPassword(newPassword)
     ) {
       return res.status(400).json({
         success: false,
-        message: 'A valid reset token and password of at least 8 characters are required.',
+        message:
+          'Password must contain at least 8 characters, one uppercase letter, one lowercase letter, one number, and one special character.',
       });
     }
 
