@@ -1,4 +1,6 @@
+
 import { useEffect, useState } from 'react';
+
 import {
   DndContext,
   PointerSensor,
@@ -8,6 +10,7 @@ import {
   useSensor,
   useSensors,
 } from '@dnd-kit/core';
+
 import { CSS } from '@dnd-kit/utilities';
 import { motion } from 'framer-motion';
 
@@ -24,6 +27,7 @@ import {
   AlertCircle,
   X,
   FolderKanban,
+  MessageCircle,
 } from 'lucide-react';
 
 import { getProjects } from '../features/projects/projectService';
@@ -34,6 +38,8 @@ import {
   updateTask,
   deleteTask,
 } from '../features/tasks/taskService';
+
+import TaskComments from '../features/tasks/TaskComments';
 
 import { connectSocket } from '../services/socket';
 
@@ -90,7 +96,13 @@ function isOverdue(date, status) {
 }
 
 // Individual draggable task card
-function TaskCard({ task, onEdit, onDelete, deletingTask }) {
+function TaskCard({
+  task,
+  onEdit,
+  onDelete,
+  onComments,
+  deletingTask,
+}) {
   const {
     attributes,
     listeners,
@@ -108,6 +120,7 @@ function TaskCard({ task, onEdit, onDelete, deletingTask }) {
   };
 
   const overdue = isOverdue(task.dueDate, task.status);
+  const commentCount = task.comments?.length || 0;
 
   return (
     <motion.div
@@ -118,10 +131,10 @@ function TaskCard({ task, onEdit, onDelete, deletingTask }) {
       animate={{ opacity: isDragging ? 0.4 : 1, y: 0 }}
       exit={{ opacity: 0, scale: 0.95 }}
       transition={{ duration: 0.2 }}
-      className="rounded-xl border border-slate-700/70 bg-[#151c2e] p-4 shadow-sm hover:border-violet-500/40 hover:bg-[#192238] transition-colors"
+      className="rounded-xl border border-slate-700/70 bg-[#151c2e] p-4 shadow-sm transition-colors hover:border-violet-500/40 hover:bg-[#192238]"
     >
       <div className="flex items-start justify-between gap-3">
-        <h3 className="font-semibold text-slate-100 leading-6 break-words">
+        <h3 className="break-words font-semibold leading-6 text-slate-100">
           {task.title}
         </h3>
 
@@ -137,7 +150,7 @@ function TaskCard({ task, onEdit, onDelete, deletingTask }) {
         </button>
       </div>
 
-      <p className="mt-2 text-sm leading-5 text-slate-400 break-words">
+      <p className="mt-2 break-words text-sm leading-5 text-slate-400">
         {task.description || 'No description provided.'}
       </p>
 
@@ -180,6 +193,16 @@ function TaskCard({ task, onEdit, onDelete, deletingTask }) {
         <div className="flex shrink-0 items-center gap-1">
           <button
             type="button"
+            onClick={() => onComments(task)}
+            className="flex items-center gap-1.5 rounded-lg p-2 text-slate-400 transition hover:bg-violet-500/10 hover:text-violet-400"
+            title="View comments"
+          >
+            <MessageCircle size={16} />
+            <span className="text-xs">{commentCount}</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => onEdit(task)}
             className="rounded-lg p-2 text-slate-400 hover:bg-blue-500/10 hover:text-blue-400"
             title="Edit task"
@@ -207,7 +230,14 @@ function TaskCard({ task, onEdit, onDelete, deletingTask }) {
 }
 
 // Droppable Kanban column
-function TaskColumn({ column, tasks, onEdit, onDelete, deletingTask }) {
+function TaskColumn({
+  column,
+  tasks,
+  onEdit,
+  onDelete,
+  onComments,
+  deletingTask,
+}) {
   const { setNodeRef, isOver } = useDroppable({
     id: column.id,
   });
@@ -253,6 +283,7 @@ function TaskColumn({ column, tasks, onEdit, onDelete, deletingTask }) {
               task={task}
               onEdit={onEdit}
               onDelete={onDelete}
+              onComments={onComments}
               deletingTask={deletingTask}
             />
           ))
@@ -293,6 +324,8 @@ function MyTasks() {
   const [deletingTask, setDeletingTask] = useState('');
   const [movingTask, setMovingTask] = useState('');
 
+  const [commentTask, setCommentTask] = useState(null);
+
   const sensors = useSensors(
     useSensor(PointerSensor, {
       activationConstraint: {
@@ -301,8 +334,10 @@ function MyTasks() {
     })
   );
 
-  // Add or update a task without duplicates
+  // Add or update task without duplicates
   const upsertTask = (newTask) => {
+    if (!newTask?._id) return;
+
     setTasks((previousTasks) => {
       const exists = previousTasks.some(
         (task) => task._id === newTask._id
@@ -318,6 +353,21 @@ function MyTasks() {
 
       return [newTask, ...previousTasks];
     });
+  };
+
+  // Update task after adding or deleting a comment
+  const handleCommentsUpdated = (updatedTask) => {
+    if (!updatedTask || !commentTask) return;
+
+    const mergedTask = {
+      ...commentTask,
+      ...updatedTask,
+      projectId: commentTask.projectId,
+      projectName: commentTask.projectName,
+    };
+
+    upsertTask(mergedTask);
+    setCommentTask(mergedTask);
   };
 
   // Fetch projects and tasks
@@ -360,7 +410,7 @@ function MyTasks() {
     fetchTasks();
   }, []);
 
-  // Socket.IO real-time task events
+  // Socket.IO real-time task and comment events
   useEffect(() => {
     if (projects.length === 0) return;
 
@@ -419,13 +469,70 @@ function MyTasks() {
         )
       );
 
+      setCommentTask((currentTask) =>
+        currentTask?._id === data.taskId ? null : currentTask
+      );
+
       setLiveMessage(data.message || 'A task was deleted.');
     };
 
+    // Handle comment events
+    const handleTaskCommentEvent = (data, message) => {
+      const updatedTask =
+        data?.task || data?.updatedTask || data;
+
+      if (!updatedTask?._id) return;
+
+      setTasks((previousTasks) => {
+        const existingTask = previousTasks.find(
+          (task) => task._id === updatedTask._id
+        );
+
+        if (!existingTask) return previousTasks;
+
+        return previousTasks.map((task) =>
+          task._id === updatedTask._id
+            ? { ...task, ...updatedTask }
+            : task
+        );
+      });
+
+      setCommentTask((currentTask) => {
+        if (currentTask?._id !== updatedTask._id) {
+          return currentTask;
+        }
+
+        return {
+          ...currentTask,
+          ...updatedTask,
+        };
+      });
+
+      setLiveMessage(message);
+    };
+
+    const handleTaskCommentAdded = (data) => {
+      handleTaskCommentEvent(
+        data,
+        'A new comment was added to a task.'
+      );
+    };
+
+    const handleTaskCommentDeleted = (data) => {
+      handleTaskCommentEvent(
+        data,
+        'A task comment was deleted.'
+      );
+    };
+
     socket.on('connect', joinProjectRooms);
+
     socket.on('taskCreated', handleTaskCreated);
     socket.on('taskUpdated', handleTaskUpdated);
     socket.on('taskDeleted', handleTaskDeleted);
+
+    socket.on('taskCommentAdded', handleTaskCommentAdded);
+    socket.on('taskCommentDeleted', handleTaskCommentDeleted);
 
     if (socket.connected) {
       joinProjectRooms();
@@ -433,9 +540,13 @@ function MyTasks() {
 
     return () => {
       socket.off('connect', joinProjectRooms);
+
       socket.off('taskCreated', handleTaskCreated);
       socket.off('taskUpdated', handleTaskUpdated);
       socket.off('taskDeleted', handleTaskDeleted);
+
+      socket.off('taskCommentAdded', handleTaskCommentAdded);
+      socket.off('taskCommentDeleted', handleTaskCommentDeleted);
     };
   }, [projects]);
 
@@ -460,7 +571,9 @@ function MyTasks() {
       const createdTask = response.task || response.data?.task;
 
       if (!createdTask) {
-        throw new Error('Task was created, but no task data was returned.');
+        throw new Error(
+          'Task was created, but no task data was returned.'
+        );
       }
 
       const project = projects.find(
@@ -582,6 +695,10 @@ function MyTasks() {
       setTasks((previousTasks) =>
         previousTasks.filter((item) => item._id !== task._id)
       );
+
+      if (commentTask?._id === task._id) {
+        setCommentTask(null);
+      }
     } catch (err) {
       setError(
         err.response?.data?.message || 'Failed to delete task.'
@@ -591,7 +708,7 @@ function MyTasks() {
     }
   };
 
-  // Drag a task into another status column
+  // Drag and drop
   const handleDragEnd = async (event) => {
     const { active, over } = event;
 
@@ -655,10 +772,15 @@ function MyTasks() {
     visibleTasks.filter((task) => task.status === status);
 
   const totalTasks = tasks.length;
-  const todoCount = tasks.filter((task) => task.status === 'todo').length;
+
+  const todoCount = tasks.filter(
+    (task) => task.status === 'todo'
+  ).length;
+
   const progressCount = tasks.filter(
     (task) => task.status === 'in-progress'
   ).length;
+
   const completedCount = tasks.filter(
     (task) => task.status === 'completed'
   ).length;
@@ -668,6 +790,7 @@ function MyTasks() {
       <div className="flex min-h-screen items-center justify-center bg-[#0b1020]">
         <div className="text-center">
           <div className="mx-auto h-9 w-9 animate-spin rounded-full border-4 border-violet-500/20 border-t-violet-500" />
+
           <p className="mt-4 text-sm text-slate-400">
             Loading your tasks...
           </p>
@@ -773,6 +896,8 @@ function MyTasks() {
             )}
 
             <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+
+              {/* Task Title */}
               <div>
                 <label className="mb-2 block text-sm font-medium text-slate-300">
                   Task Title
@@ -802,6 +927,7 @@ function MyTasks() {
                 />
               </div>
 
+              {/* Project */}
               {!editingTask && (
                 <div>
                   <label className="mb-2 block text-sm font-medium text-slate-300">
@@ -825,6 +951,7 @@ function MyTasks() {
                 </div>
               )}
 
+              {/* Priority */}
               <div>
                 <label className="mb-2 block text-sm font-medium text-slate-300">
                   Priority
@@ -853,6 +980,7 @@ function MyTasks() {
                 </select>
               </div>
 
+              {/* Status */}
               <div>
                 <label className="mb-2 block text-sm font-medium text-slate-300">
                   Status
@@ -881,6 +1009,7 @@ function MyTasks() {
                 </select>
               </div>
 
+              {/* Due Date */}
               <div>
                 <label className="mb-2 block text-sm font-medium text-slate-300">
                   Due Date
@@ -906,6 +1035,7 @@ function MyTasks() {
                 />
               </div>
 
+              {/* Description */}
               <div>
                 <label className="mb-2 block text-sm font-medium text-slate-300">
                   Description
@@ -1088,6 +1218,7 @@ function MyTasks() {
                 tasks={getColumnTasks(column.id)}
                 onEdit={handleEditClick}
                 onDelete={handleDeleteTask}
+                onComments={setCommentTask}
                 deletingTask={deletingTask}
               />
             ))}
@@ -1111,6 +1242,15 @@ function MyTasks() {
           </div>
         )}
       </div>
+
+      {/* Task Comments Modal */}
+      {commentTask && (
+        <TaskComments
+          task={commentTask}
+          onClose={() => setCommentTask(null)}
+          onCommentsUpdated={handleCommentsUpdated}
+        />
+      )}
     </div>
   );
 }
