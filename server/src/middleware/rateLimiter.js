@@ -1,10 +1,9 @@
-
 import { rateLimit } from 'express-rate-limit';
 
 // LOGIN RATE LIMITER
 export const loginLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 5,
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 10, // Allow 10 login attempts
 
   message: {
     success: false,
@@ -13,4 +12,6 @@ export const loginLimiter = rateLimit({
 
   standardHeaders: 'draft-8',
   legacyHeaders: false,
+
+  skipSuccessfulRequests: true,
 });

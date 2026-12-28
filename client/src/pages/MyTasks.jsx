@@ -1,5 +1,30 @@
-
 import { useEffect, useState } from 'react';
+import {
+  DndContext,
+  PointerSensor,
+  closestCorners,
+  useDroppable,
+  useDraggable,
+  useSensor,
+  useSensors,
+} from '@dnd-kit/core';
+import { CSS } from '@dnd-kit/utilities';
+import { motion } from 'framer-motion';
+
+import {
+  Plus,
+  Search,
+  Pencil,
+  Trash2,
+  CalendarDays,
+  GripVertical,
+  ListTodo,
+  Clock3,
+  CheckCircle2,
+  AlertCircle,
+  X,
+  FolderKanban,
+} from 'lucide-react';
 
 import { getProjects } from '../features/projects/projectService';
 
@@ -12,16 +37,242 @@ import {
 
 import { connectSocket } from '../services/socket';
 
+const columns = [
+  {
+    id: 'todo',
+    title: 'To Do',
+    icon: ListTodo,
+    color: 'text-slate-400',
+    dot: 'bg-slate-400',
+  },
+  {
+    id: 'in-progress',
+    title: 'In Progress',
+    icon: Clock3,
+    color: 'text-blue-400',
+    dot: 'bg-blue-400',
+  },
+  {
+    id: 'completed',
+    title: 'Completed',
+    icon: CheckCircle2,
+    color: 'text-emerald-400',
+    dot: 'bg-emerald-400',
+  },
+];
+
+const priorityStyles = {
+  low: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20',
+  medium: 'bg-amber-500/10 text-amber-400 border-amber-500/20',
+  high: 'bg-rose-500/10 text-rose-400 border-rose-500/20',
+};
+
+function formatDate(date) {
+  if (!date) return 'No due date';
+
+  return new Date(date).toLocaleDateString('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
+function isOverdue(date, status) {
+  if (!date || status === 'completed') return false;
+
+  const due = new Date(date);
+  const today = new Date();
+
+  due.setHours(0, 0, 0, 0);
+  today.setHours(0, 0, 0, 0);
+
+  return due < today;
+}
+
+// Individual draggable task card
+function TaskCard({ task, onEdit, onDelete, deletingTask }) {
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    transform,
+    isDragging,
+  } = useDraggable({
+    id: task._id,
+    data: { task },
+  });
+
+  const style = {
+    transform: CSS.Translate.toString(transform),
+    opacity: isDragging ? 0.4 : 1,
+  };
+
+  const overdue = isOverdue(task.dueDate, task.status);
+
+  return (
+    <motion.div
+      ref={setNodeRef}
+      style={style}
+      layout
+      initial={{ opacity: 0, y: 12 }}
+      animate={{ opacity: isDragging ? 0.4 : 1, y: 0 }}
+      exit={{ opacity: 0, scale: 0.95 }}
+      transition={{ duration: 0.2 }}
+      className="rounded-xl border border-slate-700/70 bg-[#151c2e] p-4 shadow-sm hover:border-violet-500/40 hover:bg-[#192238] transition-colors"
+    >
+      <div className="flex items-start justify-between gap-3">
+        <h3 className="font-semibold text-slate-100 leading-6 break-words">
+          {task.title}
+        </h3>
+
+        <button
+          type="button"
+          {...attributes}
+          {...listeners}
+          className="shrink-0 cursor-grab rounded-md p-1 text-slate-500 hover:bg-slate-700 hover:text-slate-200 active:cursor-grabbing"
+          title="Drag to change status"
+          aria-label={`Drag ${task.title}`}
+        >
+          <GripVertical size={18} />
+        </button>
+      </div>
+
+      <p className="mt-2 text-sm leading-5 text-slate-400 break-words">
+        {task.description || 'No description provided.'}
+      </p>
+
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+        <span
+          className={`rounded-full border px-2.5 py-1 text-xs font-medium capitalize ${
+            priorityStyles[task.priority] || priorityStyles.medium
+          }`}
+        >
+          {task.priority || 'medium'} priority
+        </span>
+
+        {overdue && (
+          <span className="flex items-center gap-1 rounded-full border border-rose-500/20 bg-rose-500/10 px-2.5 py-1 text-xs text-rose-400">
+            <AlertCircle size={12} />
+            Overdue
+          </span>
+        )}
+      </div>
+
+      <div className="mt-4 flex items-center justify-between gap-2 border-t border-slate-700/70 pt-3">
+        <div className="min-w-0">
+          <p className="flex items-center gap-1.5 text-xs text-slate-400">
+            <FolderKanban size={13} />
+            <span className="truncate">
+              {task.projectName || 'Project'}
+            </span>
+          </p>
+
+          <p
+            className={`mt-2 flex items-center gap-1.5 text-xs ${
+              overdue ? 'text-rose-400' : 'text-slate-500'
+            }`}
+          >
+            <CalendarDays size={13} />
+            {formatDate(task.dueDate)}
+          </p>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1">
+          <button
+            type="button"
+            onClick={() => onEdit(task)}
+            className="rounded-lg p-2 text-slate-400 hover:bg-blue-500/10 hover:text-blue-400"
+            title="Edit task"
+          >
+            <Pencil size={15} />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onDelete(task)}
+            disabled={deletingTask === task._id}
+            className="rounded-lg p-2 text-slate-400 hover:bg-rose-500/10 hover:text-rose-400 disabled:opacity-40"
+            title="Delete task"
+          >
+            {deletingTask === task._id ? (
+              <span className="text-xs">...</span>
+            ) : (
+              <Trash2 size={15} />
+            )}
+          </button>
+        </div>
+      </div>
+    </motion.div>
+  );
+}
+
+// Droppable Kanban column
+function TaskColumn({ column, tasks, onEdit, onDelete, deletingTask }) {
+  const { setNodeRef, isOver } = useDroppable({
+    id: column.id,
+  });
+
+  const Icon = column.icon;
+
+  return (
+    <div
+      ref={setNodeRef}
+      className={`min-h-[350px] rounded-2xl border p-3 transition-colors ${
+        isOver
+          ? 'border-violet-500/60 bg-violet-500/5'
+          : 'border-slate-800 bg-[#101728]'
+      }`}
+    >
+      <div className="mb-4 flex items-center justify-between px-1">
+        <div className="flex items-center gap-2">
+          <Icon size={18} className={column.color} />
+
+          <h2 className="font-semibold text-slate-200">
+            {column.title}
+          </h2>
+
+          <span className="rounded-full bg-slate-800 px-2 py-0.5 text-xs text-slate-400">
+            {tasks.length}
+          </span>
+        </div>
+
+        <span className={`h-2 w-2 rounded-full ${column.dot}`} />
+      </div>
+
+      <div className="space-y-3">
+        {tasks.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-slate-700 p-6 text-center">
+            <p className="text-sm text-slate-500">
+              Drop tasks here
+            </p>
+          </div>
+        ) : (
+          tasks.map((task) => (
+            <TaskCard
+              key={task._id}
+              task={task}
+              onEdit={onEdit}
+              onDelete={onDelete}
+              deletingTask={deletingTask}
+            />
+          ))
+        )}
+      </div>
+    </div>
+  );
+}
+
 function MyTasks() {
   const [tasks, setTasks] = useState([]);
   const [projects, setProjects] = useState([]);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [filter, setFilter] = useState('all');
   const [liveMessage, setLiveMessage] = useState('');
 
-  // Create task states
+  const [search, setSearch] = useState('');
+  const [projectFilter, setProjectFilter] = useState('all');
+
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [selectedProject, setSelectedProject] = useState('');
   const [creating, setCreating] = useState(false);
@@ -35,15 +286,22 @@ function MyTasks() {
     dueDate: '',
   });
 
-  // Edit task states
   const [editingTask, setEditingTask] = useState(null);
   const [updating, setUpdating] = useState(false);
   const [editError, setEditError] = useState('');
 
-  // Delete task state
   const [deletingTask, setDeletingTask] = useState('');
+  const [movingTask, setMovingTask] = useState('');
 
-  // Helper: add or update a task without duplicates
+  const sensors = useSensors(
+    useSensor(PointerSensor, {
+      activationConstraint: {
+        distance: 6,
+      },
+    })
+  );
+
+  // Add or update a task without duplicates
   const upsertTask = (newTask) => {
     setTasks((previousTasks) => {
       const exists = previousTasks.some(
@@ -102,7 +360,7 @@ function MyTasks() {
     fetchTasks();
   }, []);
 
-  // Socket.IO: join project rooms and receive real-time task events
+  // Socket.IO real-time task events
   useEffect(() => {
     if (projects.length === 0) return;
 
@@ -169,7 +427,6 @@ function MyTasks() {
     socket.on('taskUpdated', handleTaskUpdated);
     socket.on('taskDeleted', handleTaskDeleted);
 
-    // Join immediately if already connected
     if (socket.connected) {
       joinProjectRooms();
     }
@@ -195,15 +452,10 @@ function MyTasks() {
       setCreating(true);
       setCreateError('');
 
-      const taskData = {
+      const response = await createTask(selectedProject, {
         ...formData,
         dueDate: formData.dueDate || null,
-      };
-
-      const response = await createTask(
-        selectedProject,
-        taskData
-      );
+      });
 
       const createdTask = response.task || response.data?.task;
 
@@ -328,9 +580,7 @@ function MyTasks() {
       await deleteTask(task.projectId, task._id);
 
       setTasks((previousTasks) =>
-        previousTasks.filter(
-          (item) => item._id !== task._id
-        )
+        previousTasks.filter((item) => item._id !== task._id)
       );
     } catch (err) {
       setError(
@@ -341,101 +591,190 @@ function MyTasks() {
     }
   };
 
-  // Filter tasks
-  const filteredTasks =
-    filter === 'all'
-      ? tasks
-      : tasks.filter((task) => task.status === filter);
+  // Drag a task into another status column
+  const handleDragEnd = async (event) => {
+    const { active, over } = event;
 
-  // Task status styles
-  const statusStyle = {
-    todo: 'bg-gray-100 text-gray-700',
-    'in-progress': 'bg-blue-100 text-blue-700',
-    completed: 'bg-green-100 text-green-700',
+    if (!over) return;
+
+    const task = tasks.find((item) => item._id === active.id);
+    const newStatus = over.id;
+
+    if (!task || !columns.some((column) => column.id === newStatus)) {
+      return;
+    }
+
+    if (task.status === newStatus) return;
+
+    try {
+      setMovingTask(task._id);
+      setError('');
+
+      const response = await updateTask(
+        task.projectId,
+        task._id,
+        { status: newStatus }
+      );
+
+      const updatedTask = response.task || response.data?.task;
+
+      upsertTask({
+        ...task,
+        ...(updatedTask || {}),
+        status: newStatus,
+      });
+
+      setLiveMessage(`Task moved to ${newStatus.replace('-', ' ')}.`);
+    } catch (err) {
+      setError(
+        err.response?.data?.message ||
+        'Could not move the task. Please try again.'
+      );
+    } finally {
+      setMovingTask('');
+    }
   };
 
-  // Task priority styles
-  const priorityStyle = {
-    low: 'text-green-600',
-    medium: 'text-yellow-600',
-    high: 'text-red-600',
-  };
+  // Search and project filtering
+  const visibleTasks = tasks.filter((task) => {
+    const searchText = search.trim().toLowerCase();
+
+    const matchesSearch =
+      !searchText ||
+      task.title?.toLowerCase().includes(searchText) ||
+      task.description?.toLowerCase().includes(searchText);
+
+    const matchesProject =
+      projectFilter === 'all' ||
+      task.projectId === projectFilter;
+
+    return matchesSearch && matchesProject;
+  });
+
+  const getColumnTasks = (status) =>
+    visibleTasks.filter((task) => task.status === status);
+
+  const totalTasks = tasks.length;
+  const todoCount = tasks.filter((task) => task.status === 'todo').length;
+  const progressCount = tasks.filter(
+    (task) => task.status === 'in-progress'
+  ).length;
+  const completedCount = tasks.filter(
+    (task) => task.status === 'completed'
+  ).length;
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center">
-        Loading tasks...
+      <div className="flex min-h-screen items-center justify-center bg-[#0b1020]">
+        <div className="text-center">
+          <div className="mx-auto h-9 w-9 animate-spin rounded-full border-4 border-violet-500/20 border-t-violet-500" />
+          <p className="mt-4 text-sm text-slate-400">
+            Loading your tasks...
+          </p>
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 p-6 md:p-10">
-      <div className="max-w-6xl mx-auto">
+    <div className="min-h-screen bg-[#0b1020] px-4 py-7 text-slate-100 md:px-8 md:py-10">
+      <div className="mx-auto max-w-[1500px]">
 
-        {/* Page heading */}
-        <div className="flex flex-wrap items-center justify-between gap-4 mb-8">
+        {/* Header */}
+        <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h1 className="text-3xl font-bold text-slate-800">
+            <div className="mb-2 flex items-center gap-2 text-sm text-violet-400">
+              <ListTodo size={16} />
+              Workspace / Tasks
+            </div>
+
+            <h1 className="text-3xl font-bold tracking-tight text-white md:text-4xl">
               My Tasks
             </h1>
 
-            <p className="text-slate-500 mt-2">
-              Manage and track your project tasks.
+            <p className="mt-2 text-sm text-slate-400 md:text-base">
+              Organize your work and keep your projects moving.
             </p>
           </div>
 
           <button
+            type="button"
             onClick={() => {
-              setShowCreateForm(!showCreateForm);
+              setShowCreateForm(true);
               setEditingTask(null);
               setCreateError('');
             }}
-            className="bg-blue-600 hover:bg-blue-700 text-white px-5 py-2.5 rounded-lg font-medium"
+            className="flex items-center gap-2 rounded-xl bg-violet-600 px-5 py-3 font-semibold text-white shadow-lg shadow-violet-900/20 transition hover:bg-violet-500"
           >
-            + Create Task
+            <Plus size={18} />
+            Create Task
           </button>
         </div>
 
-        {/* Live notification */}
+        {/* Notifications */}
         {liveMessage && (
-          <div className="mb-5 rounded-lg border border-blue-200 bg-blue-50 p-3 text-blue-700 text-sm">
-            <div className="flex justify-between items-center gap-3">
-              <span>{liveMessage}</span>
+          <div className="mb-5 flex items-center justify-between gap-3 rounded-xl border border-blue-500/20 bg-blue-500/10 p-3 text-sm text-blue-300">
+            <span>{liveMessage}</span>
 
-              <button
-                onClick={() => setLiveMessage('')}
-                className="font-semibold"
-                aria-label="Dismiss notification"
-              >
-                ×
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => setLiveMessage('')}
+              aria-label="Dismiss notification"
+            >
+              <X size={17} />
+            </button>
           </div>
         )}
 
         {error && (
-          <p className="mb-5 text-red-600">{error}</p>
+          <div className="mb-5 rounded-xl border border-rose-500/20 bg-rose-500/10 p-3 text-sm text-rose-300">
+            {error}
+          </div>
         )}
 
-        {/* Create Task Form */}
-        {showCreateForm && (
-          <form
-            onSubmit={handleCreateTask}
-            className="bg-white rounded-xl shadow-sm border border-slate-200 p-6 mb-8"
+        {/* Create and Edit Form */}
+        {(showCreateForm || editingTask) && (
+          <motion.form
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            onSubmit={editingTask ? handleUpdateTask : handleCreateTask}
+            className="mb-8 rounded-2xl border border-slate-700 bg-[#151c2e] p-5 shadow-xl md:p-7"
           >
-            <h2 className="text-xl font-semibold mb-5">
-              Create New Task
-            </h2>
+            <div className="mb-6 flex items-center justify-between">
+              <div>
+                <h2 className="text-xl font-bold text-white">
+                  {editingTask ? 'Edit Task' : 'Create New Task'}
+                </h2>
 
-            {createError && (
-              <p className="text-red-600 mb-4">{createError}</p>
+                <p className="mt-1 text-sm text-slate-400">
+                  {editingTask
+                    ? 'Update the details of your task.'
+                    : 'Add a new task to one of your projects.'}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setShowCreateForm(false);
+                  setEditingTask(null);
+                }}
+                className="rounded-lg p-2 text-slate-400 hover:bg-slate-700 hover:text-white"
+                aria-label="Close form"
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            {(createError || editError) && (
+              <p className="mb-4 text-sm text-rose-400">
+                {editingTask ? editError : createError}
+              </p>
             )}
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-
+            <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
               <div>
-                <label className="block text-sm font-medium mb-2">
+                <label className="mb-2 block text-sm font-medium text-slate-300">
                   Task Title
                 </label>
 
@@ -444,55 +783,69 @@ function MyTasks() {
                   required
                   minLength={3}
                   maxLength={120}
-                  value={formData.title}
-                  onChange={(e) =>
-                    setFormData({
-                      ...formData,
-                      title: e.target.value,
-                    })
-                  }
-                  className="w-full border rounded-lg px-4 py-2"
+                  value={editingTask ? editingTask.title : formData.title}
+                  onChange={(e) => {
+                    if (editingTask) {
+                      setEditingTask({
+                        ...editingTask,
+                        title: e.target.value,
+                      });
+                    } else {
+                      setFormData({
+                        ...formData,
+                        title: e.target.value,
+                      });
+                    }
+                  }}
                   placeholder="Enter task title"
+                  className="w-full rounded-xl border border-slate-700 bg-[#0b1020] px-4 py-3 text-white outline-none transition placeholder:text-slate-600 focus:border-violet-500"
                 />
               </div>
 
+              {!editingTask && (
+                <div>
+                  <label className="mb-2 block text-sm font-medium text-slate-300">
+                    Project
+                  </label>
+
+                  <select
+                    required
+                    value={selectedProject}
+                    onChange={(e) => setSelectedProject(e.target.value)}
+                    className="w-full rounded-xl border border-slate-700 bg-[#0b1020] px-4 py-3 text-white outline-none focus:border-violet-500"
+                  >
+                    <option value="">Select Project</option>
+
+                    {projects.map((project) => (
+                      <option key={project._id} value={project._id}>
+                        {project.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
               <div>
-                <label className="block text-sm font-medium mb-2">
-                  Project
-                </label>
-
-                <select
-                  required
-                  value={selectedProject}
-                  onChange={(e) =>
-                    setSelectedProject(e.target.value)
-                  }
-                  className="w-full border rounded-lg px-4 py-2"
-                >
-                  <option value="">Select Project</option>
-
-                  {projects.map((project) => (
-                    <option key={project._id} value={project._id}>
-                      {project.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium mb-2">
+                <label className="mb-2 block text-sm font-medium text-slate-300">
                   Priority
                 </label>
 
                 <select
-                  value={formData.priority}
-                  onChange={(e) =>
-                    setFormData({
-                      ...formData,
-                      priority: e.target.value,
-                    })
-                  }
-                  className="w-full border rounded-lg px-4 py-2"
+                  value={editingTask ? editingTask.priority : formData.priority}
+                  onChange={(e) => {
+                    if (editingTask) {
+                      setEditingTask({
+                        ...editingTask,
+                        priority: e.target.value,
+                      });
+                    } else {
+                      setFormData({
+                        ...formData,
+                        priority: e.target.value,
+                      });
+                    }
+                  }}
+                  className="w-full rounded-xl border border-slate-700 bg-[#0b1020] px-4 py-3 text-white outline-none focus:border-violet-500"
                 >
                   <option value="low">Low</option>
                   <option value="medium">Medium</option>
@@ -501,19 +854,26 @@ function MyTasks() {
               </div>
 
               <div>
-                <label className="block text-sm font-medium mb-2">
+                <label className="mb-2 block text-sm font-medium text-slate-300">
                   Status
                 </label>
 
                 <select
-                  value={formData.status}
-                  onChange={(e) =>
-                    setFormData({
-                      ...formData,
-                      status: e.target.value,
-                    })
-                  }
-                  className="w-full border rounded-lg px-4 py-2"
+                  value={editingTask ? editingTask.status : formData.status}
+                  onChange={(e) => {
+                    if (editingTask) {
+                      setEditingTask({
+                        ...editingTask,
+                        status: e.target.value,
+                      });
+                    } else {
+                      setFormData({
+                        ...formData,
+                        status: e.target.value,
+                      });
+                    }
+                  }}
+                  className="w-full rounded-xl border border-slate-700 bg-[#0b1020] px-4 py-3 text-white outline-none focus:border-violet-500"
                 >
                   <option value="todo">To Do</option>
                   <option value="in-progress">In Progress</option>
@@ -522,338 +882,234 @@ function MyTasks() {
               </div>
 
               <div>
-                <label className="block text-sm font-medium mb-2">
+                <label className="mb-2 block text-sm font-medium text-slate-300">
                   Due Date
                 </label>
 
                 <input
                   type="date"
-                  value={formData.dueDate}
-                  onChange={(e) =>
-                    setFormData({
-                      ...formData,
-                      dueDate: e.target.value,
-                    })
-                  }
-                  className="w-full border rounded-lg px-4 py-2"
+                  value={editingTask ? editingTask.dueDate : formData.dueDate}
+                  onChange={(e) => {
+                    if (editingTask) {
+                      setEditingTask({
+                        ...editingTask,
+                        dueDate: e.target.value,
+                      });
+                    } else {
+                      setFormData({
+                        ...formData,
+                        dueDate: e.target.value,
+                      });
+                    }
+                  }}
+                  className="w-full rounded-xl border border-slate-700 bg-[#0b1020] px-4 py-3 text-white outline-none focus:border-violet-500"
                 />
               </div>
 
               <div>
-                <label className="block text-sm font-medium mb-2">
+                <label className="mb-2 block text-sm font-medium text-slate-300">
                   Description
                 </label>
 
                 <textarea
-                  value={formData.description}
-                  onChange={(e) =>
-                    setFormData({
-                      ...formData,
-                      description: e.target.value,
-                    })
-                  }
-                  className="w-full border rounded-lg px-4 py-2"
-                  placeholder="Describe the task"
                   rows={2}
+                  value={
+                    editingTask
+                      ? editingTask.description
+                      : formData.description
+                  }
+                  onChange={(e) => {
+                    if (editingTask) {
+                      setEditingTask({
+                        ...editingTask,
+                        description: e.target.value,
+                      });
+                    } else {
+                      setFormData({
+                        ...formData,
+                        description: e.target.value,
+                      });
+                    }
+                  }}
+                  placeholder="Describe the task..."
+                  className="w-full resize-y rounded-xl border border-slate-700 bg-[#0b1020] px-4 py-3 text-white outline-none placeholder:text-slate-600 focus:border-violet-500"
                 />
               </div>
-
             </div>
 
-            <div className="flex gap-3 mt-6">
+            <div className="mt-6 flex flex-wrap gap-3">
               <button
                 type="submit"
-                disabled={creating}
-                className="bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white px-5 py-2 rounded-lg"
+                disabled={creating || updating}
+                className="rounded-xl bg-violet-600 px-5 py-2.5 font-semibold text-white transition hover:bg-violet-500 disabled:cursor-not-allowed disabled:opacity-50"
               >
-                {creating ? 'Creating...' : 'Create Task'}
+                {creating
+                  ? 'Creating...'
+                  : updating
+                    ? 'Saving...'
+                    : editingTask
+                      ? 'Save Changes'
+                      : 'Create Task'}
               </button>
 
               <button
                 type="button"
-                onClick={() => setShowCreateForm(false)}
-                className="bg-slate-200 hover:bg-slate-300 px-5 py-2 rounded-lg"
+                onClick={() => {
+                  setShowCreateForm(false);
+                  setEditingTask(null);
+                }}
+                className="rounded-xl border border-slate-700 px-5 py-2.5 font-medium text-slate-300 transition hover:bg-slate-800"
               >
                 Cancel
               </button>
             </div>
-          </form>
-        )}
-
-        {/* Edit Task Form */}
-        {editingTask && (
-          <form
-            onSubmit={handleUpdateTask}
-            className="bg-white rounded-xl shadow-sm border border-blue-200 p-6 mb-8"
-          >
-            <h2 className="text-xl font-semibold mb-5">
-              Edit Task
-            </h2>
-
-            {editError && (
-              <p className="text-red-600 mb-4">{editError}</p>
-            )}
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-
-              <div>
-                <label className="block text-sm font-medium mb-2">
-                  Task Title
-                </label>
-
-                <input
-                  type="text"
-                  required
-                  minLength={3}
-                  maxLength={120}
-                  value={editingTask.title}
-                  onChange={(e) =>
-                    setEditingTask({
-                      ...editingTask,
-                      title: e.target.value,
-                    })
-                  }
-                  className="w-full border rounded-lg px-4 py-2"
-                />
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium mb-2">
-                  Description
-                </label>
-
-                <textarea
-                  value={editingTask.description}
-                  onChange={(e) =>
-                    setEditingTask({
-                      ...editingTask,
-                      description: e.target.value,
-                    })
-                  }
-                  className="w-full border rounded-lg px-4 py-2"
-                  rows={2}
-                />
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium mb-2">
-                  Priority
-                </label>
-
-                <select
-                  value={editingTask.priority}
-                  onChange={(e) =>
-                    setEditingTask({
-                      ...editingTask,
-                      priority: e.target.value,
-                    })
-                  }
-                  className="w-full border rounded-lg px-4 py-2"
-                >
-                  <option value="low">Low</option>
-                  <option value="medium">Medium</option>
-                  <option value="high">High</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium mb-2">
-                  Status
-                </label>
-
-                <select
-                  value={editingTask.status}
-                  onChange={(e) =>
-                    setEditingTask({
-                      ...editingTask,
-                      status: e.target.value,
-                    })
-                  }
-                  className="w-full border rounded-lg px-4 py-2"
-                >
-                  <option value="todo">To Do</option>
-                  <option value="in-progress">In Progress</option>
-                  <option value="completed">Completed</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium mb-2">
-                  Due Date
-                </label>
-
-                <input
-                  type="date"
-                  value={editingTask.dueDate}
-                  onChange={(e) =>
-                    setEditingTask({
-                      ...editingTask,
-                      dueDate: e.target.value,
-                    })
-                  }
-                  className="w-full border rounded-lg px-4 py-2"
-                />
-              </div>
-
-            </div>
-
-            <div className="flex gap-3 mt-6">
-              <button
-                type="submit"
-                disabled={updating}
-                className="bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white px-5 py-2 rounded-lg"
-              >
-                {updating ? 'Saving...' : 'Save Changes'}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setEditingTask(null)}
-                className="bg-slate-200 hover:bg-slate-300 px-5 py-2 rounded-lg"
-              >
-                Cancel
-              </button>
-            </div>
-          </form>
+          </motion.form>
         )}
 
         {/* Statistics */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-5 mb-8">
+        <div className="mb-8 grid grid-cols-2 gap-4 lg:grid-cols-4">
+          {[
+            {
+              label: 'Total Tasks',
+              value: totalTasks,
+              icon: ListTodo,
+              color: 'text-violet-400',
+              bg: 'bg-violet-500/10',
+            },
+            {
+              label: 'To Do',
+              value: todoCount,
+              icon: AlertCircle,
+              color: 'text-slate-300',
+              bg: 'bg-slate-500/10',
+            },
+            {
+              label: 'In Progress',
+              value: progressCount,
+              icon: Clock3,
+              color: 'text-blue-400',
+              bg: 'bg-blue-500/10',
+            },
+            {
+              label: 'Completed',
+              value: completedCount,
+              icon: CheckCircle2,
+              color: 'text-emerald-400',
+              bg: 'bg-emerald-500/10',
+            },
+          ].map((stat, index) => {
+            const Icon = stat.icon;
 
-          <div className="bg-white p-5 rounded-xl shadow-sm">
-            <p className="text-slate-500">Total Tasks</p>
-            <h2 className="text-3xl font-bold mt-2">
-              {tasks.length}
-            </h2>
-          </div>
+            return (
+              <motion.div
+                key={stat.label}
+                initial={{ opacity: 0, y: 15 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: index * 0.07 }}
+                className="rounded-2xl border border-slate-800 bg-[#151c2e] p-4 md:p-5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs text-slate-400 md:text-sm">
+                    {stat.label}
+                  </p>
 
-          <div className="bg-white p-5 rounded-xl shadow-sm">
-            <p className="text-slate-500">In Progress</p>
-            <h2 className="text-3xl font-bold text-blue-600 mt-2">
-              {tasks.filter(
-                (task) => task.status === 'in-progress'
-              ).length}
-            </h2>
-          </div>
+                  <div className={`rounded-xl p-2 ${stat.bg} ${stat.color}`}>
+                    <Icon size={18} />
+                  </div>
+                </div>
 
-          <div className="bg-white p-5 rounded-xl shadow-sm">
-            <p className="text-slate-500">Completed</p>
-            <h2 className="text-3xl font-bold text-green-600 mt-2">
-              {tasks.filter(
-                (task) => task.status === 'completed'
-              ).length}
-            </h2>
-          </div>
-
+                <h2 className="mt-3 text-2xl font-bold text-white md:text-3xl">
+                  {stat.value}
+                </h2>
+              </motion.div>
+            );
+          })}
         </div>
 
-        {/* Filters */}
-        <div className="flex flex-wrap items-center justify-between gap-4 mb-5">
-          <h2 className="text-xl font-semibold text-slate-800">
-            All Tasks
-          </h2>
+        {/* Search and Project Filter */}
+        <div className="mb-6 flex flex-col gap-3 sm:flex-row">
+          <div className="relative flex-1">
+            <Search
+              size={18}
+              className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-500"
+            />
+
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search tasks by title or description..."
+              className="w-full rounded-xl border border-slate-800 bg-[#151c2e] py-3 pl-11 pr-4 text-sm text-white outline-none placeholder:text-slate-500 focus:border-violet-500"
+            />
+          </div>
 
           <select
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-            className="border border-slate-300 rounded-lg px-4 py-2 bg-white"
+            value={projectFilter}
+            onChange={(e) => setProjectFilter(e.target.value)}
+            className="rounded-xl border border-slate-800 bg-[#151c2e] px-4 py-3 text-sm text-slate-200 outline-none focus:border-violet-500"
           >
-            <option value="all">All Tasks</option>
-            <option value="todo">To Do</option>
-            <option value="in-progress">In Progress</option>
-            <option value="completed">Completed</option>
+            <option value="all">All Projects</option>
+
+            {projects.map((project) => (
+              <option key={project._id} value={project._id}>
+                {project.name}
+              </option>
+            ))}
           </select>
         </div>
 
-        {/* Task List */}
-        {filteredTasks.length === 0 ? (
-          <div className="bg-white rounded-xl p-10 text-center shadow-sm">
-            <h3 className="text-lg font-semibold text-slate-700">
+        {/* Kanban Board */}
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-lg font-semibold text-white">
+            Task Board
+          </h2>
+
+          <p className="text-xs text-slate-500">
+            Drag a task using its grip icon to change its status.
+          </p>
+        </div>
+
+        {movingTask && (
+          <p className="mb-3 text-sm text-violet-300">
+            Updating task status...
+          </p>
+        )}
+
+        <DndContext
+          sensors={sensors}
+          collisionDetection={closestCorners}
+          onDragEnd={handleDragEnd}
+        >
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+            {columns.map((column) => (
+              <TaskColumn
+                key={column.id}
+                column={column}
+                tasks={getColumnTasks(column.id)}
+                onEdit={handleEditClick}
+                onDelete={handleDeleteTask}
+                deletingTask={deletingTask}
+              />
+            ))}
+          </div>
+        </DndContext>
+
+        {visibleTasks.length === 0 && (
+          <div className="mt-5 rounded-2xl border border-slate-800 bg-[#151c2e] p-8 text-center">
+            <ListTodo
+              size={32}
+              className="mx-auto text-slate-600"
+            />
+
+            <h3 className="mt-3 font-semibold text-slate-200">
               No tasks found
             </h3>
 
-            <p className="text-slate-500 mt-2">
-              Your tasks will appear here.
+            <p className="mt-1 text-sm text-slate-500">
+              Try changing your search or project filter, or create a new task.
             </p>
           </div>
-        ) : (
-          <div className="space-y-4">
-
-            {filteredTasks.map((task) => (
-              <div
-                key={task._id}
-                className="bg-white rounded-xl p-5 shadow-sm border border-slate-100"
-              >
-                <div className="flex flex-wrap justify-between gap-4">
-
-                  <div>
-                    <h3 className="text-lg font-semibold text-slate-800">
-                      {task.title}
-                    </h3>
-
-                    <p className="text-sm text-slate-500 mt-1">
-                      {task.projectName}
-                    </p>
-
-                    <p className="text-slate-600 mt-3">
-                      {task.description || 'No description provided.'}
-                    </p>
-                  </div>
-
-                  <div className="flex flex-col items-start gap-2">
-                    <span
-                      className={`px-3 py-1 rounded-full text-xs font-medium ${
-                        statusStyle[task.status] || 'bg-gray-100'
-                      }`}
-                    >
-                      {task.status}
-                    </span>
-
-                    <span
-                      className={`text-sm font-semibold ${
-                        priorityStyle[task.priority] || ''
-                      }`}
-                    >
-                      {task.priority} priority
-                    </span>
-                  </div>
-
-                </div>
-
-                <div className="text-sm text-slate-500 mt-4">
-                  Due date:{' '}
-                  {task.dueDate
-                    ? new Date(task.dueDate).toLocaleDateString()
-                    : 'Not set'}
-                </div>
-
-                {/* Edit and Delete Buttons */}
-                <div className="flex gap-3 mt-5 pt-4 border-t border-slate-100">
-
-                  <button
-                    onClick={() => handleEditClick(task)}
-                    className="text-blue-600 hover:text-blue-800 font-medium text-sm"
-                  >
-                    Edit
-                  </button>
-
-                  <button
-                    onClick={() => handleDeleteTask(task)}
-                    disabled={deletingTask === task._id}
-                    className="text-red-600 hover:text-red-800 disabled:opacity-50 font-medium text-sm"
-                  >
-                    {deletingTask === task._id
-                      ? 'Deleting...'
-                      : 'Delete'}
-                  </button>
-
-                </div>
-              </div>
-            ))}
-
-          </div>
         )}
-
       </div>
     </div>
   );

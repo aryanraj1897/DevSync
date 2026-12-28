@@ -1,4 +1,23 @@
+
 import mongoose from 'mongoose';
+
+const commentSchema = new mongoose.Schema(
+  {
+    text: {
+      type: String,
+      required: [true, 'Comment cannot be empty'],
+      trim: true,
+      maxlength: 1000,
+    },
+
+    user: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      required: true,
+    },
+  },
+  { timestamps: true }
+);
 
 const taskSchema = new mongoose.Schema(
   {
@@ -50,6 +69,12 @@ const taskSchema = new mongoose.Schema(
     dueDate: {
       type: Date,
       default: null,
+    },
+
+    // TASK COMMENTS
+    comments: {
+      type: [commentSchema],
+      default: [],
     },
   },
   { timestamps: true }
