@@ -11,6 +11,15 @@ const checkProjectMembership = async (projectId, userId) => {
   });
 };
 
+// Populate task details
+const populateTask = async (task) => {
+  await task.populate('createdBy', 'name email');
+  await task.populate('assignedTo', 'name email');
+  await task.populate('comments.user', 'name email');
+
+  return task;
+};
+
 // Create a task
 export const createTask = async (req, res) => {
   try {
@@ -48,10 +57,8 @@ export const createTask = async (req, res) => {
       dueDate: dueDate || null,
     });
 
-    await task.populate('createdBy', 'name email');
-    await task.populate('assignedTo', 'name email');
+    await populateTask(task);
 
-    // Broadcast task creation to project members
     getIO()
       .to(`project:${projectId}`)
       .emit('taskCreated', {
@@ -97,6 +104,7 @@ export const getTasks = async (req, res) => {
     })
       .populate('createdBy', 'name email')
       .populate('assignedTo', 'name email')
+      .populate('comments.user', 'name email')
       .sort({ createdAt: -1 });
 
     return res.status(200).json({
@@ -159,11 +167,8 @@ export const updateTask = async (req, res) => {
     });
 
     await task.save();
+    await populateTask(task);
 
-    await task.populate('createdBy', 'name email');
-    await task.populate('assignedTo', 'name email');
-
-    // Broadcast task update to project members
     getIO()
       .to(`project:${projectId}`)
       .emit('taskUpdated', {
@@ -216,7 +221,6 @@ export const deleteTask = async (req, res) => {
       });
     }
 
-    // Broadcast task deletion to project members
     getIO()
       .to(`project:${projectId}`)
       .emit('taskDeleted', {
@@ -231,6 +235,160 @@ export const deleteTask = async (req, res) => {
     });
   } catch (error) {
     console.error('Delete task error:', error);
+
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+};
+
+// Add a comment to a task
+export const addTaskComment = async (req, res) => {
+  try {
+    const { projectId, taskId } = req.params;
+    const { text } = req.body;
+
+    const project = await checkProjectMembership(
+      projectId,
+      req.user._id
+    );
+
+    if (!project) {
+      return res.status(403).json({
+        success: false,
+        message: 'You are not a member of this project.',
+      });
+    }
+
+    if (!text || !text.trim()) {
+      return res.status(400).json({
+        success: false,
+        message: 'Comment cannot be empty.',
+      });
+    }
+
+    if (text.trim().length > 1000) {
+      return res.status(400).json({
+        success: false,
+        message: 'Comment cannot exceed 1000 characters.',
+      });
+    }
+
+    const task = await Task.findOne({
+      _id: taskId,
+      project: projectId,
+    });
+
+    if (!task) {
+      return res.status(404).json({
+        success: false,
+        message: 'Task not found.',
+      });
+    }
+
+    task.comments.push({
+      text: text.trim(),
+      user: req.user._id,
+    });
+
+    await task.save();
+    await populateTask(task);
+
+    const newComment = task.comments[task.comments.length - 1];
+
+    getIO()
+      .to(`project:${projectId}`)
+      .emit('taskCommentAdded', {
+        projectId,
+        taskId,
+        comment: newComment,
+        message: `${req.user.name} commented on a task.`,
+      });
+
+    return res.status(201).json({
+      success: true,
+      message: 'Comment added successfully.',
+      comment: newComment,
+      task,
+    });
+  } catch (error) {
+    console.error('Add task comment error:', error);
+
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+};
+
+// Delete a comment
+export const deleteTaskComment = async (req, res) => {
+  try {
+    const { projectId, taskId, commentId } = req.params;
+
+    const project = await checkProjectMembership(
+      projectId,
+      req.user._id
+    );
+
+    if (!project) {
+      return res.status(403).json({
+        success: false,
+        message: 'You are not a member of this project.',
+      });
+    }
+
+    const task = await Task.findOne({
+      _id: taskId,
+      project: projectId,
+    });
+
+    if (!task) {
+      return res.status(404).json({
+        success: false,
+        message: 'Task not found.',
+      });
+    }
+
+    const comment = task.comments.id(commentId);
+
+    if (!comment) {
+      return res.status(404).json({
+        success: false,
+        message: 'Comment not found.',
+      });
+    }
+
+    // Users can delete only their own comments
+    if (comment.user.toString() !== req.user._id.toString()) {
+      return res.status(403).json({
+        success: false,
+        message: 'You can only delete your own comments.',
+      });
+    }
+
+    task.comments.pull(commentId);
+
+    await task.save();
+    await populateTask(task);
+
+    getIO()
+      .to(`project:${projectId}`)
+      .emit('taskCommentDeleted', {
+        projectId,
+        taskId,
+        commentId,
+        message: `${req.user.name} deleted a comment.`,
+      });
+
+    return res.status(200).json({
+      success: true,
+      message: 'Comment deleted successfully.',
+      task,
+    });
+  } catch (error) {
+    console.error('Delete task comment error:', error);
 
     return res.status(500).json({
       success: false,
