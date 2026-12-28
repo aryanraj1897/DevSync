@@ -419,7 +419,6 @@ export const requestPasswordResetOTP = async (req, res) => {
       '+passwordResetOtpHash +passwordResetOtpExpires +passwordResetOtpAttempts'
     );
 
-    // Return the same response whether the account exists or not.
     const genericMessage =
       'If an account exists with this email, a password reset OTP will be sent.';
 
@@ -552,22 +551,22 @@ export const verifyPasswordResetOTP = async (req, res) => {
       });
     }
 
-    // OTP is single-use. Issue a short-lived reset-only token.
+    // Consume the OTP.
     user.passwordResetOtpHash = null;
     user.passwordResetOtpExpires = null;
     user.passwordResetOtpAttempts = 0;
 
     await user.save();
 
+    // Generate reset token with current token version.
     const resetToken = jwt.sign(
       {
         id: user._id,
         purpose: 'password-reset',
+        tokenVersion: user.tokenVersion || 0,
       },
       process.env.JWT_SECRET,
-      {
-        expiresIn: '10m',
-      }
+      { expiresIn: '10m' }
     );
 
     return res.status(200).json({
@@ -628,11 +627,19 @@ export const resetPassword = async (req, res) => {
       });
     }
 
+    // Reject a reset token that has already been used.
+    if ((decoded.tokenVersion ?? 0) !== (user.tokenVersion ?? 0)) {
+      return res.status(401).json({
+        success: false,
+        message: 'This password reset link has already been used. Request a new OTP.',
+      });
+    }
+
     const hashedPassword = await bcrypt.hash(newPassword, 12);
 
     user.password = hashedPassword;
 
-    // Invalidate existing access tokens.
+    // Invalidate all old login tokens and this reset token.
     user.tokenVersion = (user.tokenVersion || 0) + 1;
 
     await user.save();
