@@ -7,6 +7,9 @@ import {
   updateProfile,
   requestEmailChangeOTP,
   verifyEmailChangeOTP,
+  requestPasswordResetOTP,
+  verifyPasswordResetOTP,
+  resetPassword,
 } from '../controllers/authController.js';
 
 import { protect } from '../middleware/authMiddleware.js';
@@ -18,6 +21,15 @@ router.post('/register', registerUser);
 
 // Login
 router.post('/login', loginUser);
+
+// Forgot password: request OTP
+router.post('/password/forgot', requestPasswordResetOTP);
+
+// Verify password reset OTP
+router.post('/password/verify-otp', verifyPasswordResetOTP);
+
+// Reset password
+router.post('/password/reset', resetPassword);
 
 // Get logged-in user
 router.get('/me', protect, (req, res) => {
