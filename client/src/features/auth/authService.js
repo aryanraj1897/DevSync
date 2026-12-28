@@ -44,10 +44,39 @@ export const requestEmailChangeOTP = async (newEmail) => {
   return response.data;
 };
 
-// Verify OTP and update email
+// Verify email change OTP
 export const verifyEmailChangeOTP = async (otp) => {
   const response = await API.post('/auth/email/verify-otp', {
     otp,
+  });
+
+  return response.data;
+};
+
+// Request password reset OTP
+export const requestPasswordResetOTP = async (email) => {
+  const response = await API.post('/auth/password/forgot', {
+    email,
+  });
+
+  return response.data;
+};
+
+// Verify password reset OTP
+export const verifyPasswordResetOTP = async (email, otp) => {
+  const response = await API.post('/auth/password/verify-otp', {
+    email,
+    otp,
+  });
+
+  return response.data;
+};
+
+// Reset password
+export const resetPassword = async (resetToken, newPassword) => {
+  const response = await API.post('/auth/password/reset', {
+    resetToken,
+    newPassword,
   });
 
   return response.data;

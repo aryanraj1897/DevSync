@@ -16,20 +16,32 @@ import { protect } from '../middleware/authMiddleware.js';
 
 const router = express.Router();
 
-// Register
+// ==============================
+// AUTHENTICATION ROUTES
+// ==============================
+
+// Register a new user
 router.post('/register', registerUser);
 
-// Login
+// Login user
 router.post('/login', loginUser);
 
-// Forgot password: request OTP
+// ==============================
+// FORGOT PASSWORD ROUTES
+// ==============================
+
+// Request password reset OTP
 router.post('/password/forgot', requestPasswordResetOTP);
 
 // Verify password reset OTP
 router.post('/password/verify-otp', verifyPasswordResetOTP);
 
-// Reset password
+// Reset password using reset token
 router.post('/password/reset', resetPassword);
+
+// ==============================
+// USER PROFILE ROUTES
+// ==============================
 
 // Get logged-in user
 router.get('/me', protect, (req, res) => {
@@ -44,8 +56,12 @@ router.get('/me', protect, (req, res) => {
   });
 });
 
-// Update profile name
+// Update user profile
 router.put('/profile', protect, updateProfile);
+
+// ==============================
+// EMAIL CHANGE OTP ROUTES
+// ==============================
 
 // Request OTP for changing email
 router.post('/email/request-otp', protect, requestEmailChangeOTP);
