@@ -1,3 +1,4 @@
+
 import User from '../models/User.js';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
@@ -12,6 +13,10 @@ import {
   sendEmailOTP,
   sendPasswordResetOTP,
 } from '../config/emailService.js';
+
+// CONSTANTS
+const MAX_LOGIN_ATTEMPTS = 5;
+const LOCK_TIME = 15 * 60 * 1000;
 
 // STRONG PASSWORD VALIDATION
 const isStrongPassword = (password) => {
@@ -74,7 +79,10 @@ export const registerUser = async (req, res) => {
     });
 
     const token = jwt.sign(
-      { id: user._id, tokenVersion: user.tokenVersion },
+      {
+        id: user._id,
+        tokenVersion: user.tokenVersion,
+      },
       process.env.JWT_SECRET,
       { expiresIn: '1d' }
     );
@@ -99,12 +107,17 @@ export const registerUser = async (req, res) => {
   }
 };
 
-// LOGIN USER
+// LOGIN USER WITH ACCOUNT LOCKOUT
 export const loginUser = async (req, res) => {
   try {
     const { email, password } = req.body;
 
-    if (!email || !password) {
+    if (
+      typeof email !== 'string' ||
+      typeof password !== 'string' ||
+      !email.trim() ||
+      !password
+    ) {
       return res.status(400).json({
         success: false,
         message: 'Please provide email and password',
@@ -113,7 +126,9 @@ export const loginUser = async (req, res) => {
 
     const user = await User.findOne({
       email: email.trim().toLowerCase(),
-    }).select('+password');
+    }).select(
+      '+password +failedLoginAttempts +lockUntil +lastFailedLoginAt'
+    );
 
     if (!user) {
       return res.status(401).json({
@@ -122,20 +137,73 @@ export const loginUser = async (req, res) => {
       });
     }
 
+    const now = Date.now();
+
+    // CHECK WHETHER ACCOUNT IS LOCKED
+    if (user.lockUntil && user.lockUntil.getTime() > now) {
+      const remainingMinutes = Math.ceil(
+        (user.lockUntil.getTime() - now) / 60000
+      );
+
+      return res.status(423).json({
+        success: false,
+        message: `Account temporarily locked. Try again after ${remainingMinutes} minute(s).`,
+      });
+    }
+
+    // RESET AN EXPIRED LOCK
+    if (user.lockUntil && user.lockUntil.getTime() <= now) {
+      user.failedLoginAttempts = 0;
+      user.lockUntil = null;
+      user.lastFailedLoginAt = null;
+    }
+
+    // VERIFY PASSWORD
     const isPasswordCorrect = await bcrypt.compare(
       password,
       user.password
     );
 
     if (!isPasswordCorrect) {
+      user.failedLoginAttempts =
+        (user.failedLoginAttempts || 0) + 1;
+
+      user.lastFailedLoginAt = new Date();
+
+      // LOCK ACCOUNT AFTER 5 FAILED ATTEMPTS
+      if (user.failedLoginAttempts >= MAX_LOGIN_ATTEMPTS) {
+        user.lockUntil = new Date(Date.now() + LOCK_TIME);
+
+        await user.save();
+
+        return res.status(423).json({
+          success: false,
+          message:
+            'Too many failed login attempts. Your account is locked for 15 minutes.',
+        });
+      }
+
+      await user.save();
+
       return res.status(401).json({
         success: false,
-        message: 'Invalid email or password',
+        message: `Invalid email or password. ${MAX_LOGIN_ATTEMPTS - user.failedLoginAttempts} attempts remaining.`,
       });
     }
 
+    // RESET FAILED ATTEMPTS AFTER SUCCESSFUL LOGIN
+    user.failedLoginAttempts = 0;
+    user.lockUntil = null;
+    user.lastFailedLoginAt = null;
+
+    await user.save();
+
+    // GENERATE JWT TOKEN
     const token = jwt.sign(
-      { id: user._id, tokenVersion: user.tokenVersion },
+      {
+        id: user._id,
+        tokenVersion: user.tokenVersion,
+      },
       process.env.JWT_SECRET,
       { expiresIn: '1d' }
     );
@@ -264,7 +332,9 @@ export const requestEmailChangeOTP = async (req, res) => {
 
     user.pendingEmail = normalizedEmail;
     user.emailChangeOtpHash = otpHash;
-    user.emailChangeOtpExpires = new Date(Date.now() + 5 * 60 * 1000);
+    user.emailChangeOtpExpires = new Date(
+      Date.now() + 5 * 60 * 1000
+    );
     user.emailChangeOtpAttempts = 0;
 
     await user.save();
@@ -353,7 +423,10 @@ export const verifyEmailChangeOTP = async (req, res) => {
       .update(otp)
       .digest();
 
-    const storedHash = Buffer.from(user.emailChangeOtpHash, 'hex');
+    const storedHash = Buffer.from(
+      user.emailChangeOtpHash,
+      'hex'
+    );
 
     const isValidOTP =
       storedHash.length === submittedHash.length &&
@@ -470,7 +543,6 @@ export const requestPasswordResetOTP = async (req, res) => {
       user.passwordResetOtpAttempts = 0;
 
       await user.save();
-
       throw emailError;
     }
 
@@ -570,14 +642,14 @@ export const verifyPasswordResetOTP = async (req, res) => {
       });
     }
 
-    // Consume the OTP.
+    // CONSUME OTP
     user.passwordResetOtpHash = null;
     user.passwordResetOtpExpires = null;
     user.passwordResetOtpAttempts = 0;
 
     await user.save();
 
-    // Generate reset token with current token version.
+    // GENERATE RESET TOKEN
     const resetToken = jwt.sign(
       {
         id: user._id,
@@ -647,26 +719,30 @@ export const resetPassword = async (req, res) => {
       });
     }
 
-    // Reject a reset token that has already been used.
     if ((decoded.tokenVersion ?? 0) !== (user.tokenVersion ?? 0)) {
       return res.status(401).json({
         success: false,
-        message: 'This password reset link has already been used. Request a new OTP.',
+        message:
+          'This password reset link has already been used. Request a new OTP.',
       });
     }
 
     const hashedPassword = await bcrypt.hash(newPassword, 12);
 
     user.password = hashedPassword;
-
-    // Invalidate all old login tokens and this reset token.
     user.tokenVersion = (user.tokenVersion || 0) + 1;
+
+    // Clear login lockout when password is reset
+    user.failedLoginAttempts = 0;
+    user.lockUntil = null;
+    user.lastFailedLoginAt = null;
 
     await user.save();
 
     return res.status(200).json({
       success: true,
-      message: 'Password reset successfully. Please log in with your new password.',
+      message:
+        'Password reset successfully. Please log in with your new password.',
     });
   } catch (error) {
     console.error('Password reset error:', error);

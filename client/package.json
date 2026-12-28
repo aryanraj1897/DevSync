@@ -10,11 +10,18 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@dnd-kit/core": "^6.3.1",
+    "@dnd-kit/sortable": "^10.0.0",
+    "@dnd-kit/utilities": "^3.2.2",
     "@tailwindcss/vite": "^4.3.5",
     "axios": "^1.22.0",
+    "framer-motion": "^15.0.3",
+    "lucide-react": "^1.96.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "react-hot-toast": "^2.6.1",
     "react-router-dom": "^7.18.8",
+    "recharts": "^3.11.3",
     "socket.io-client": "^4.8.4",
     "tailwindcss": "^4.3.5"
   },
