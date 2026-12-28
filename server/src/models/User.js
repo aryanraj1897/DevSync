@@ -31,7 +31,7 @@ const userSchema = new mongoose.Schema(
       default: '',
     },
 
-    // Temporary email-change verification data
+    // Email change verification data
     pendingEmail: {
       type: String,
       lowercase: true,
@@ -56,6 +56,31 @@ const userSchema = new mongoose.Schema(
       type: Number,
       default: 0,
       select: false,
+    },
+
+    // Password reset verification data
+    passwordResetOtpHash: {
+      type: String,
+      default: null,
+      select: false,
+    },
+
+    passwordResetOtpExpires: {
+      type: Date,
+      default: null,
+      select: false,
+    },
+
+    passwordResetOtpAttempts: {
+      type: Number,
+      default: 0,
+      select: false,
+    },
+
+    // Token version for session invalidation
+    tokenVersion: {
+      type: Number,
+      default: 0,
     },
   },
   {

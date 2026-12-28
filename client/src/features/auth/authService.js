@@ -1,4 +1,4 @@
-v
+
 import API from '../../services/api';
 
 // Register a new user
