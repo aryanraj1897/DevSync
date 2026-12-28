@@ -13,6 +13,7 @@ import {
 } from '../controllers/authController.js';
 
 import { protect } from '../middleware/authMiddleware.js';
+import { loginLimiter } from '../middleware/rateLimiter.js';
 
 const router = express.Router();
 
@@ -23,8 +24,8 @@ const router = express.Router();
 // Register a new user
 router.post('/register', registerUser);
 
-// Login user
-router.post('/login', loginUser);
+// Login user with rate limiting
+router.post('/login', loginLimiter, loginUser);
 
 // ==============================
 // FORGOT PASSWORD ROUTES
