@@ -1,3 +1,4 @@
+
 import api from '../../services/api';
 
 // Get all tasks for a project
@@ -12,6 +13,7 @@ export const createTask = async (projectId, taskData) => {
     `/tasks/${projectId}`,
     taskData
   );
+
   return response.data;
 };
 
@@ -21,6 +23,7 @@ export const updateTask = async (projectId, taskId, taskData) => {
     `/tasks/${projectId}/${taskId}`,
     taskData
   );
+
   return response.data;
 };
 
@@ -29,5 +32,35 @@ export const deleteTask = async (projectId, taskId) => {
   const response = await api.delete(
     `/tasks/${projectId}/${taskId}`
   );
+
+  return response.data;
+};
+
+// Add a comment to a task
+export const addTaskComment = async (
+  projectId,
+  taskId,
+  commentText
+) => {
+  const response = await api.post(
+    `/tasks/${projectId}/${taskId}/comments`,
+    {
+      text: commentText,
+    }
+  );
+
+  return response.data;
+};
+
+// Delete a comment
+export const deleteTaskComment = async (
+  projectId,
+  taskId,
+  commentId
+) => {
+  const response = await api.delete(
+    `/tasks/${projectId}/${taskId}/comments/${commentId}`
+  );
+
   return response.data;
 };
