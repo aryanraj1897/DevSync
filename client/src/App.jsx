@@ -15,6 +15,10 @@ import MyTasks from './pages/MyTasks';
 import TeamMembers from './pages/TeamMembers';
 import Settings from './pages/Settings';
 
+import ForgotPassword from './pages/ForgotPassword';
+import ResetPassword from './pages/ResetPassword';
+
+// Protected Route
 function ProtectedRoute({ children }) {
   const token = localStorage.getItem('devsync_token');
 
@@ -25,11 +29,29 @@ function App() {
   return (
     <BrowserRouter>
       <Routes>
-        <Route path="/" element={<Navigate to="/login" replace />} />
 
+        {/* Default Route */}
+        <Route
+          path="/"
+          element={<Navigate to="/login" replace />}
+        />
+
+        {/* Authentication Routes */}
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
 
+        {/* Password Reset Routes */}
+        <Route
+          path="/forgot-password"
+          element={<ForgotPassword />}
+        />
+
+        <Route
+          path="/reset-password"
+          element={<ResetPassword />}
+        />
+
+        {/* Dashboard */}
         <Route
           path="/dashboard"
           element={
@@ -39,6 +61,7 @@ function App() {
           }
         />
 
+        {/* Projects */}
         <Route
           path="/projects"
           element={
@@ -48,6 +71,7 @@ function App() {
           }
         />
 
+        {/* Tasks */}
         <Route
           path="/tasks"
           element={
@@ -57,6 +81,7 @@ function App() {
           }
         />
 
+        {/* Team Members */}
         <Route
           path="/team"
           element={
@@ -66,6 +91,7 @@ function App() {
           }
         />
 
+        {/* Settings */}
         <Route
           path="/settings"
           element={
@@ -74,6 +100,7 @@ function App() {
             </ProtectedRoute>
           }
         />
+
       </Routes>
     </BrowserRouter>
   );

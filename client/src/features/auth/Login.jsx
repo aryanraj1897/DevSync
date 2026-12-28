@@ -1,5 +1,6 @@
 
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { login } from './authService';
 
 function Login() {
@@ -85,6 +86,15 @@ function Login() {
               required
               className="w-full p-3 rounded-lg bg-slate-800 text-white border border-slate-700 focus:outline-none focus:border-blue-500"
             />
+
+            <div className="text-right mt-2">
+              <Link
+                to="/forgot-password"
+                className="text-sm text-blue-400 hover:text-blue-300 hover:underline"
+              >
+                Forgot Password?
+              </Link>
+            </div>
           </div>
 
           <button
@@ -99,9 +109,12 @@ function Login() {
 
         <p className="text-slate-400 text-center mt-6 text-sm">
           Don't have an account?{' '}
-          <a href="/register" className="text-blue-400 hover:underline">
+          <Link
+            to="/register"
+            className="text-blue-400 hover:underline"
+          >
             Create account
-          </a>
+          </Link>
         </p>
 
       </div>
